@@ -18,6 +18,7 @@ MATCH = {
     "targz": r"linux-x86_64\.tar\.gz$",
     "apk": r"android-arm64\.apk$",
     "apkall": r"android-universal\.apk$",
+    "ipa": r"-ios\.ipa$",
 }
 
 page_path, rel_path = sys.argv[1], sys.argv[2]
@@ -52,6 +53,10 @@ for key, pattern in MATCH.items():
 # La pestaña de Android se muestra solo si el release trae el APK.
 if any(re.search(MATCH["apk"], a["name"], re.I) for a in rel.get("assets", [])):
     page = page.replace('data-os="android" hidden>', 'data-os="android">', 1)
+
+# Lo mismo con la de iPhone y el IPA.
+if any(re.search(MATCH["ipa"], a["name"], re.I) for a in rel.get("assets", [])):
+    page = page.replace('data-os="ios" hidden>', 'data-os="ios">', 1)
 
 open(page_path, "w", encoding="utf-8").write(page)
 print(f"index.html: versión {version or '?'}")

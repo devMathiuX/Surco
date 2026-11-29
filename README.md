@@ -138,6 +138,16 @@ Surco también está para el teléfono, gratis y fuera de Google Play. En la pá
 
 Para que se actualice solo, agregá `github.com/devMathiuX/Surco` en [Obtainium](https://obtainium.imranr.dev/). En el teléfono no hacen falta yt-dlp ni deno. Con la misma cuenta (Ajustes > Cuenta, con el código que llega por mail) ves tus playlists, favoritas e historial de la computadora.
 
+### iPhone
+
+También hay app para iPhone (iOS 17 o más), gratis y fuera de la App Store. Se instala con [SideStore](https://sidestore.io), que la firma con tu cuenta de Apple:
+
+1. Instalá SideStore siguiendo su guía (hace falta una computadora solo esa vez).
+2. En SideStore, entrá a **Fuentes**, tocá **+** y pegá `https://devmathiux.github.io/Surco/sidestore.json`.
+3. Instalá **Surco** desde esa fuente. SideStore la renueva sola cada 7 días y te avisa cuando hay una versión nueva.
+
+El IPA también está en cada [release](https://github.com/devMathiuX/Surco/releases/latest) (**Surco-…-ios.ipa**), para AltStore o Xcode. La cuenta funciona igual que en Android.
+
 ## Cómo se usa
 
 ![Inicio](docs/inicio.png)

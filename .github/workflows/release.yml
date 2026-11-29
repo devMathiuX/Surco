@@ -1,6 +1,6 @@
 name: Release
 
-# Arma los paquetes de los 3 sistemas (y el APK de Android) al publicar una versión (tag `v*`) y
+# Arma los paquetes de los 3 sistemas (y el APK de Android y el IPA de iPhone) al publicar una versión (tag `v*`) y
 # crea un Release de GitHub con todos los archivos. No corre en PRs.
 on:
   push:
@@ -190,9 +190,38 @@ jobs:
           name: surco-android
           path: dist/*
 
+  # App de iPhone: IPA sin firmar (se instala con SideStore o AltStore, que
+  # lo firman con la cuenta de Apple de cada uno). La fuente de SideStore
+  # (sidestore.json en la página) apunta a este archivo.
+  ios:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-ios, aarch64-apple-ios-sim
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: ios
+      - name: XcodeGen
+        run: brew install xcodegen
+      - name: Núcleo de Rust (XCFramework + Swift)
+        run: ios/scripts/build-core.sh
+      - name: Proyecto de Xcode
+        working-directory: ios
+        run: xcodegen generate
+      - name: IPA
+        run: |
+          version=$(grep -m1 '^version = ' Cargo.toml | cut -d'"' -f2)
+          ios/scripts/build-ipa.sh "dist/Surco-$version-ios.ipa"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: surco-ios
+          path: dist/*
+
   release:
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [linux, windows, macos, android]
+    needs: [linux, windows, macos, android, ios]
     runs-on: ubuntu-latest
     permissions:
       contents: write
