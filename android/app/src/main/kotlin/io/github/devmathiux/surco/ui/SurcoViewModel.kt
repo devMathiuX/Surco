@@ -61,9 +61,130 @@ class SurcoViewModel(private val app: Application) : AndroidViewModel(app) {
         private set
     private var searchJob: Job? = null
 
+    // ── Cuenta ──
+    var accountEmail by mutableStateOf<String?>(null)
+        private set
+    /** Mail al que se mandó el código (paso 2 del login). */
+    var codeSentTo by mutableStateOf<String?>(null)
+        private set
+    var accountBusy by mutableStateOf(false)
+        private set
+    var syncing by mutableStateOf(false)
+        private set
+    var lastSyncOk by mutableStateOf(false)
+        private set
+    private var syncLoop: Job? = null
+
     init {
         loadTheme()
         reload()
+        accountEmail = runCatching { core.accountEmail() }.getOrNull()
+    }
+
+    /**
+     * Mientras la app está a la vista: sincroniza al abrir, sube lo que
+     * cambió cada 15 s y trae lo de la nube cada 5 min (como la PC).
+     */
+    fun startSyncLoop() {
+        if (syncLoop?.isActive == true) return
+        syncLoop = viewModelScope.launch {
+            var sincePull = 0L
+            syncNow()
+            while (true) {
+                delay(SYNC_TICK_MS)
+                sincePull += SYNC_TICK_MS
+                if (accountEmail == null) continue
+                val pending = withContext(Dispatchers.IO) { core.hasPendingChanges() }
+                if (pending || sincePull >= PULL_EVERY_MS) {
+                    sincePull = 0
+                    syncNow()
+                }
+            }
+        }
+    }
+
+    fun stopSyncLoop() {
+        syncLoop?.cancel()
+        syncLoop = null
+    }
+
+    fun syncNow() {
+        if (accountEmail == null || syncing) return
+        syncing = true
+        viewModelScope.launch {
+            try {
+                val r = core.syncNow()
+                lastSyncOk = true
+                if (r.changed.isNotEmpty()) {
+                    if ("settings" in r.changed) loadTheme()
+                    reload()
+                }
+            } catch (e: io.github.devmathiux.surco.core.SurcoException.SignedOut) {
+                accountEmail = null
+                notice = e.message
+            } catch (e: Exception) {
+                lastSyncOk = false
+                if (screen is Screen.Settings) notice = e.message
+            } finally {
+                syncing = false
+            }
+        }
+    }
+
+    fun sendCode(email: String) {
+        accountBusy = true
+        viewModelScope.launch {
+            try {
+                core.sendCode(email)
+                codeSentTo = email.trim()
+            } catch (e: Exception) {
+                notice = e.message
+            } finally {
+                accountBusy = false
+            }
+        }
+    }
+
+    fun verifyCode(code: String) {
+        val email = codeSentTo ?: return
+        accountBusy = true
+        viewModelScope.launch {
+            try {
+                accountEmail = core.verifyCode(email, code)
+                codeSentTo = null
+                syncNow()
+            } catch (e: Exception) {
+                notice = e.message
+            } finally {
+                accountBusy = false
+            }
+        }
+    }
+
+    fun changeEmail() {
+        codeSentTo = null
+    }
+
+    fun signOut() {
+        viewModelScope.launch {
+            runCatching { core.signOut() }
+            accountEmail = null
+            lastSyncOk = false
+        }
+    }
+
+    fun deleteAccount() {
+        accountBusy = true
+        viewModelScope.launch {
+            try {
+                core.deleteAccount()
+                accountEmail = null
+            } catch (e: Exception) {
+                notice = e.message
+            } finally {
+                accountBusy = false
+            }
+        }
     }
 
     private fun str(id: Int, vararg args: Any) = app.getString(id, *args)
@@ -234,5 +355,7 @@ class SurcoViewModel(private val app: Application) : AndroidViewModel(app) {
         /** ID de favoritas (crates/mobile/src/library.rs, el mismo que la PC). */
         const val FAV_ID = "favoritos"
         private const val TYPING_PAUSE_MS = 450L
+        private const val SYNC_TICK_MS = 15_000L
+        private const val PULL_EVERY_MS = 5 * 60_000L
     }
 }

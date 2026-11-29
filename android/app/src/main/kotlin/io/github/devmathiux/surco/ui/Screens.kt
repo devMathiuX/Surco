@@ -663,9 +663,83 @@ private fun SettingsScreen(vm: SurcoViewModel) {
                 Text(stringResource(names.getValue(p.id)), color = p.text, fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal)
             }
         }
+        item { AccountSection(vm) }
         item {
             Spacer(Modifier.height(16.dp))
             Text(stringResource(R.string.version, vm.version()), color = P.textSecondary)
         }
+    }
+}
+
+@Composable
+private fun AccountSection(vm: SurcoViewModel) {
+    var email by rememberSaveable { mutableStateOf("") }
+    var code by rememberSaveable { mutableStateOf("") }
+    var confirmDelete by remember { mutableStateOf(false) }
+    Column(Modifier.fillMaxWidth().padding(top = 16.dp).background(P.surface, RoundedCornerShape(P.radius)).padding(14.dp)) {
+        Text(stringResource(R.string.account), style = MaterialTheme.typography.titleMedium)
+        Spacer(Modifier.height(8.dp))
+        val signedIn = vm.accountEmail
+        val sentTo = vm.codeSentTo
+        when {
+            signedIn != null -> {
+                Text(stringResource(R.string.signed_in_as, signedIn))
+                Text(
+                    stringResource(if (vm.syncing) R.string.syncing else R.string.synced),
+                    color = P.textSecondary,
+                    style = MaterialTheme.typography.bodySmall,
+                )
+                Spacer(Modifier.height(8.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(onClick = { vm.syncNow() }, enabled = !vm.syncing) { Text(stringResource(R.string.sync_now)) }
+                    OutlinedButton(onClick = { vm.signOut() }) { Text(stringResource(R.string.sign_out)) }
+                }
+                TextButton(onClick = { confirmDelete = true }, enabled = !vm.accountBusy) {
+                    Text(stringResource(R.string.delete_account), color = MaterialTheme.colorScheme.error)
+                }
+            }
+            sentTo != null -> {
+                Text(stringResource(R.string.code_sent, sentTo), color = P.textSecondary)
+                OutlinedTextField(
+                    code, { code = it.filter(Char::isDigit).take(8) },
+                    singleLine = true,
+                    label = { Text(stringResource(R.string.code)) },
+                    keyboardOptions = KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.NumberPassword, imeAction = ImeAction.Done),
+                    keyboardActions = KeyboardActions(onDone = { vm.verifyCode(code) }),
+                )
+                Spacer(Modifier.height(8.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(onClick = { vm.verifyCode(code) }, enabled = !vm.accountBusy && code.length >= 6) { Text(stringResource(R.string.sign_in)) }
+                    TextButton(onClick = { code = ""; vm.changeEmail() }) { Text(stringResource(R.string.change_email)) }
+                }
+            }
+            else -> {
+                Text(stringResource(R.string.account_intro), color = P.textSecondary)
+                OutlinedTextField(
+                    email, { email = it },
+                    singleLine = true,
+                    label = { Text(stringResource(R.string.email)) },
+                    keyboardOptions = KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Email, imeAction = ImeAction.Send),
+                    keyboardActions = KeyboardActions(onSend = { vm.sendCode(email) }),
+                )
+                Spacer(Modifier.height(8.dp))
+                Button(onClick = { vm.sendCode(email) }, enabled = !vm.accountBusy && email.contains('@')) {
+                    if (vm.accountBusy) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = P.onAccent)
+                    else Text(stringResource(R.string.send_code))
+                }
+            }
+        }
+    }
+    if (confirmDelete) {
+        AlertDialog(
+            onDismissRequest = { confirmDelete = false },
+            text = { Text(stringResource(R.string.delete_account_confirm)) },
+            confirmButton = {
+                TextButton(onClick = { confirmDelete = false; vm.deleteAccount() }) {
+                    Text(stringResource(R.string.delete_account), color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text(stringResource(R.string.cancel)) } },
+        )
     }
 }

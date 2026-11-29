@@ -56,6 +56,12 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         vm.reload()
+        vm.startSyncLoop()
+    }
+
+    override fun onPause() {
+        vm.stopSyncLoop()
+        super.onPause()
     }
 
     override fun onStop() {

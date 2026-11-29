@@ -4156,11 +4156,13 @@ name = "surco-mobile"
 version = "1.5.0"
 dependencies = [
  "reqwest",
+ "serde_json",
  "surco-core",
  "surco-provider",
  "surco-resolver",
  "surco-spotify",
  "surco-storage",
+ "surco-sync",
  "thiserror 2.0.21",
  "tokio",
  "tracing",

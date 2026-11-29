@@ -19,8 +19,10 @@ use surco_provider::{innertube, HttpClient, StreamInfo, STREAM_URL_TTL};
 use surco_resolver::{cache_key, BoxFuture, Candidate, Match, Resolver, Searcher};
 use surco_storage::Store;
 
+mod account;
 mod library;
 
+pub use account::SyncSummary;
 pub use library::{Home, PlayedSong, FAV_ID, OWN_SOURCE};
 
 uniffi::setup_scaffolding!();
@@ -44,6 +46,12 @@ pub enum SurcoError {
     /// Falló la base de datos.
     #[error("{0}")]
     Storage(String),
+    /// La sesión de la cuenta venció: hay que volver a entrar.
+    #[error("{0}")]
+    SignedOut(String),
+    /// El proyecto de Supabase está en pausa (una semana sin uso).
+    #[error("{0}")]
+    Paused(String),
 }
 
 impl From<surco_storage::Error> for SurcoError {
@@ -244,7 +252,11 @@ impl Searcher for DirectSearcher {
 /// El núcleo: uno por proceso, lo crea la app al arrancar.
 #[derive(uniffi::Object)]
 pub struct Core {
+    /// Carpeta de datos privada de la app.
+    dir: PathBuf,
     store: Mutex<Store>,
+    /// Hay una vuelta de sincronización en curso.
+    syncing: std::sync::atomic::AtomicBool,
     resolver: Resolver,
     http: reqwest::Client,
     /// Cliente por IPv4 para pedir la URL del audio (queda atada a la IP).
@@ -263,6 +275,10 @@ impl Core {
         self.store
             .lock()
             .map_err(|_| SurcoError::Storage("base de datos bloqueada".into()))
+    }
+
+    pub(crate) fn db_path(&self) -> PathBuf {
+        self.dir.join(DB_FILE)
     }
 
     fn cached_url(&self, video: &str) -> Option<StreamInfo> {
@@ -309,6 +325,8 @@ impl Core {
         let resolver = Resolver::new(Arc::new(DirectSearcher));
         resolver.seed(store.matches()?);
         Ok(Arc::new(Self {
+            dir,
+            syncing: std::sync::atomic::AtomicBool::new(false),
             store: Mutex::new(store),
             resolver,
             http: reqwest::Client::builder()

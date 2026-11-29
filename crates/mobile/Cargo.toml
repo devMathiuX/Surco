@@ -25,6 +25,8 @@ surco-spotify.workspace = true
 surco-resolver.workspace = true
 surco-provider.workspace = true
 surco-storage.workspace = true
+surco-sync.workspace = true
+serde_json.workspace = true
 uniffi = { version = "0.29", features = ["tokio"] }
 tokio.workspace = true
 reqwest.workspace = true

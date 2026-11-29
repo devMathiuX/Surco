@@ -65,4 +65,19 @@
     <string name="theme_glow">Brillo</string>
     <string name="theme_minimal">Minimal</string>
     <string name="theme_custom">Personalizado</string>
+    <string name="account">Cuenta</string>
+    <string name="account_intro">Con una cuenta, tus playlists, favoritas, historial y tema se sincronizan con Surco en la PC.</string>
+    <string name="email">Mail</string>
+    <string name="send_code">Mandar código</string>
+    <string name="code_sent">Te mandamos un código a %s. Escribilo acá.</string>
+    <string name="code">Código</string>
+    <string name="sign_in">Entrar</string>
+    <string name="signed_in_as">Entraste como %s</string>
+    <string name="sync_now">Sincronizar ahora</string>
+    <string name="syncing">Sincronizando…</string>
+    <string name="synced">Sincronizado</string>
+    <string name="sign_out">Cerrar sesión</string>
+    <string name="delete_account">Borrar cuenta</string>
+    <string name="delete_account_confirm">Se borra la cuenta y todo lo que hay en la nube. Lo que está en este teléfono queda. ¿Seguro?</string>
+    <string name="change_email">Usar otro mail</string>
 </resources>
