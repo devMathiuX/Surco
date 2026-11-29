@@ -663,6 +663,14 @@ private fun SettingsScreen(vm: SurcoViewModel) {
                 Text(stringResource(names.getValue(p.id)), color = p.text, fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal)
             }
         }
+        vm.update?.let { (version, url) ->
+            item {
+                val ctx = androidx.compose.ui.platform.LocalContext.current
+                Button(onClick = {
+                    ctx.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url)))
+                }) { Text(stringResource(R.string.update_download, version)) }
+            }
+        }
         item { AccountSection(vm) }
         item {
             Spacer(Modifier.height(16.dp))

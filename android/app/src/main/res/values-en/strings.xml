@@ -80,4 +80,6 @@
     <string name="delete_account">Delete account</string>
     <string name="delete_account_confirm">This deletes your account and everything in the cloud. What\'s on this phone stays. Are you sure?</string>
     <string name="change_email">Use another email</string>
+    <string name="update_available">A new Surco version is out: %s. See Settings.</string>
+    <string name="update_download">Download Surco %s</string>
 </resources>

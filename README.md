@@ -132,6 +132,12 @@ Si preferís instalar deno por tu cuenta:
 
 Después cerrá y volvé a abrir Surco. Si ya tenés `node` o `bun` instalados, Surco los usa y deno no hace falta.
 
+### Android
+
+Surco también está para el teléfono, gratis y fuera de Google Play. En la página del [último release](https://github.com/devMathiuX/Surco/releases/latest) bajá desde el teléfono **Surco-…-android-arm64.apk** (sirve para casi todos los teléfonos; para tablets o teléfonos muy viejos, el **universal**) y abrilo. Si Android pregunta, permití **instalar apps de origen desconocido** para el navegador. Hace falta Android 8.0 o más nuevo.
+
+Para que se actualice solo, agregá `github.com/devMathiuX/Surco` en [Obtainium](https://obtainium.imranr.dev/). En el teléfono no hacen falta yt-dlp ni deno. Con la misma cuenta (Ajustes > Cuenta, con el código que llega por mail) ves tus playlists, favoritas e historial de la computadora.
+
 ## Cómo se usa
 
 ![Inicio](docs/inicio.png)

@@ -75,10 +75,53 @@ class SurcoViewModel(private val app: Application) : AndroidViewModel(app) {
         private set
     private var syncLoop: Job? = null
 
+    /** Versión nueva publicada (número y link a la página del release). */
+    var update by mutableStateOf<Pair<String, String>?>(null)
+        private set
+
     init {
         loadTheme()
         reload()
         accountEmail = runCatching { core.accountEmail() }.getOrNull()
+        checkUpdate()
+    }
+
+    /**
+     * Mira si hay un release más nuevo con APK. Los APK de prueba (debug)
+     * no avisan: son otra app.
+     */
+    private fun checkUpdate() {
+        val debuggable = app.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0
+        if (debuggable) return
+        val current = version()
+        viewModelScope.launch {
+            val found = withContext(Dispatchers.IO) {
+                runCatching {
+                    val conn = java.net.URL(RELEASES_API).openConnection() as java.net.HttpURLConnection
+                    conn.connectTimeout = 10_000
+                    conn.readTimeout = 10_000
+                    conn.setRequestProperty("Accept", "application/vnd.github+json")
+                    val json = org.json.JSONObject(conn.inputStream.bufferedReader().use { it.readText() })
+                    val tag = json.getString("tag_name").removePrefix("v")
+                    val assets = json.getJSONArray("assets")
+                    val hasApk = (0 until assets.length()).any { assets.getJSONObject(it).getString("name").endsWith(".apk") }
+                    if (hasApk && newer(tag, current)) tag to json.getString("html_url") else null
+                }.getOrNull()
+            }
+            update = found
+            if (found != null) notice = str(R.string.update_available, found.first)
+        }
+    }
+
+    private fun newer(a: String, b: String): Boolean {
+        val pa = a.split('.').map { it.toIntOrNull() ?: 0 }
+        val pb = b.split('.').map { it.toIntOrNull() ?: 0 }
+        for (i in 0 until maxOf(pa.size, pb.size)) {
+            val x = pa.getOrElse(i) { 0 }
+            val y = pb.getOrElse(i) { 0 }
+            if (x != y) return x > y
+        }
+        return false
     }
 
     /**
@@ -356,6 +399,7 @@ class SurcoViewModel(private val app: Application) : AndroidViewModel(app) {
         const val FAV_ID = "favoritos"
         private const val TYPING_PAUSE_MS = 450L
         private const val SYNC_TICK_MS = 15_000L
+        private const val RELEASES_API = "https://api.github.com/repos/devMathiuX/Surco/releases/latest"
         private const val PULL_EVERY_MS = 5 * 60_000L
     }
 }
