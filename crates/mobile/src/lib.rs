@@ -500,7 +500,20 @@ mod live {
         let r = core.resolve(song).await.unwrap();
         println!("video {} puntaje {}", r.youtube_id, r.score);
         match core.stream(r.youtube_id, false).await {
-            Ok(s) => println!("stream {} {}", s.mime, &s.url[..60.min(s.url.len())]),
+            Ok(s) => {
+                println!("stream {} {}", s.mime, &s.url[..60.min(s.url.len())]);
+                // Lo mismo que hace ExoPlayer: el primer pedazo con el User-Agent.
+                let mut req = surco_provider::stream_client()
+                    .get(&s.url)
+                    .header("Range", "bytes=0-65535");
+                if let Some(ua) = &s.user_agent {
+                    req = req.header("User-Agent", ua);
+                }
+                match req.send().await {
+                    Ok(r) => println!("descarga: HTTP {}", r.status()),
+                    Err(e) => println!("descarga falló: {e}"),
+                }
+            }
             Err(e) => println!("stream falló (en la nube es normal): {e}"),
         }
         let _ = std::fs::remove_dir_all(dir);

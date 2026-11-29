@@ -94,6 +94,10 @@ android {
         compose = true
     }
     sourceSets["main"].kotlin.srcDir(layout.buildDirectory.dir("generated/uniffi"))
+    testOptions {
+        // Las clases de Android en los tests de la JVM devuelven valores vacíos.
+        unitTests.isReturnDefaultValues = true
+    }
     packaging {
         resources.excludes += "/META-INF/{AL2.0,LGPL2.1}"
     }
@@ -153,6 +157,9 @@ dependencies {
     implementation("com.google.guava:guava:33.3.1-android")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-guava:1.9.0")
+
+    testImplementation("junit:junit:4.13.2")
+    testImplementation("org.mockito:mockito-core:5.14.2")
 
     // UniFFI habla con la .so a través de JNA.
     implementation("net.java.dev.jna:jna:5.15.0@aar")

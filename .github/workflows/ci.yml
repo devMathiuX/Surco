@@ -50,7 +50,7 @@ jobs:
         # El runner trae el SDK (ANDROID_HOME) y el NDK (ANDROID_NDK_LATEST_HOME).
         env:
           ANDROID_NDK_HOME: ${{ env.ANDROID_NDK_LATEST_HOME }}
-        run: ./gradlew assembleDebug --no-daemon
+        run: ./gradlew testDebugUnitTest assembleDebug --no-daemon
       - uses: actions/upload-artifact@v4
         with:
           name: surco-android-debug

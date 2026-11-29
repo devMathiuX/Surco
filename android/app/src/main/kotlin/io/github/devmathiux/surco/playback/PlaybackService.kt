@@ -66,7 +66,7 @@ class PlaybackService : MediaSessionService() {
             .connectTimeout(15, TimeUnit.SECONDS)
             .readTimeout(30, TimeUnit.SECONDS)
             .build()
-        val dataSource = ResolvingDataSource.Factory(OkHttpDataSource.Factory(http)) { spec ->
+        val dataSource = ResolvingDataSource.Factory(ChunkedDataSource.Factory(OkHttpDataSource.Factory(http))) { spec ->
             val playable = Playable.parse(spec.uri) ?: return@Factory spec
             val key = spec.key ?: spec.uri.toString()
             val stream = resolve(key, playable)
