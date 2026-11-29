@@ -25,3 +25,31 @@ jobs:
       - run: cargo clippy --workspace --all-targets -- -D warnings
       - run: cargo test --workspace
       - run: cargo build --release
+
+  # App de Android: el núcleo (crates/mobile) con el NDK y el APK con Gradle.
+  # El APK de prueba (debug) queda para bajar desde el run.
+  android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android, x86_64-linux-android
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: android
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v4
+      - name: cargo-ndk
+        run: cargo install cargo-ndk --locked --version 4.1.2
+      - name: APK de prueba
+        working-directory: android
+        # El runner trae el SDK (ANDROID_HOME) y el NDK (ANDROID_NDK_ROOT).
+        run: ./gradlew testDebugUnitTest assembleDebug --no-daemon
+      - uses: actions/upload-artifact@v4
+        with:
+          name: surco-android-debug
+          path: android/app/build/outputs/apk/debug/*.apk

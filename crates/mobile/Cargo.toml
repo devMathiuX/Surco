@@ -1,0 +1,44 @@
+[package]
+name = "surco-mobile"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Núcleo de Surco para el teléfono: lo que la app de Android (y después iOS) llama desde Kotlin/Swift vía UniFFI."
+
+[lib]
+# cdylib: libsurco_mobile.so para Android. lib: para los tests y el bindgen.
+crate-type = ["cdylib", "lib"]
+
+[[bin]]
+# Genera los enlaces de Kotlin: cargo run -p surco-mobile --features cli --bin uniffi-bindgen -- generate ...
+name = "uniffi-bindgen"
+path = "src/bin/uniffi-bindgen.rs"
+required-features = ["cli"]
+
+[features]
+cli = ["uniffi/cli"]
+
+[dependencies]
+surco-core.workspace = true
+surco-spotify.workspace = true
+surco-resolver.workspace = true
+surco-provider.workspace = true
+surco-storage.workspace = true
+surco-sync.workspace = true
+serde_json.workspace = true
+uniffi = { version = "0.29", features = ["tokio"] }
+tokio.workspace = true
+reqwest.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["rt", "macros"] }
+
+# Sin los lints del workspace: el código que genera UniFFI usa `unsafe`
+# (es la frontera con Kotlin), y `unsafe_code = "forbid"` no se puede
+# relajar por crate.
+[lints.clippy]
+unwrap_used = "deny"
+expect_used = "warn"

@@ -9,11 +9,12 @@ members = [
     "crates/storage",
     "crates/sync",
     "crates/app",
+    "crates/mobile",
     "tools/eval_resolver",
 ]
 
 [workspace.package]
-version = "1.5.0"
+version = "1.6.0"
 edition = "2021"
 rust-version = "1.88"
 license = "MIT"

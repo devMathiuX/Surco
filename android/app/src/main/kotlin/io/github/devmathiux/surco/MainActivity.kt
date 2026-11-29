@@ -1,0 +1,87 @@
+package io.github.devmathiux.surco
+
+import android.Manifest
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.OnBackPressedCallback
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.viewModels
+import androidx.lifecycle.lifecycleScope
+import io.github.devmathiux.surco.ui.PlayerConnection
+import io.github.devmathiux.surco.ui.SurcoScreen
+import io.github.devmathiux.surco.ui.SurcoTheme
+import io.github.devmathiux.surco.ui.SurcoViewModel
+import kotlinx.coroutines.launch
+
+class MainActivity : ComponentActivity() {
+    private val vm: SurcoViewModel by viewModels()
+    private val player = PlayerConnection()
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        askNotifications()
+        val shared = sharedLink(intent)
+        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() {
+                if (!vm.back()) {
+                    isEnabled = false
+                    onBackPressedDispatcher.onBackPressed()
+                    isEnabled = true
+                }
+            }
+        })
+        setContent {
+            SurcoTheme(vm.palette) { SurcoScreen(vm, player, shared) }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        sharedLink(intent)?.let {
+            vm.show(io.github.devmathiux.surco.ui.Screen.Library)
+            vm.import(it)
+        }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        lifecycleScope.launch { player.connect(this@MainActivity, lifecycleScope) }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        vm.reload()
+        vm.startSyncLoop()
+    }
+
+    override fun onPause() {
+        vm.stopSyncLoop()
+        super.onPause()
+    }
+
+    override fun onStop() {
+        player.release()
+        super.onStop()
+    }
+
+    /** Link que llegó con "Compartir" desde Spotify u otra app. */
+    private fun sharedLink(intent: Intent?): String? {
+        if (intent?.action != Intent.ACTION_SEND) return null
+        val text = intent.getStringExtra(Intent.EXTRA_TEXT) ?: return null
+        return Regex("https?://\\S+").find(text)?.value ?: text
+    }
+
+    /** Android 13+ pide permiso para la notificación del reproductor. */
+    private fun askNotifications() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 0)
+        }
+    }
+}

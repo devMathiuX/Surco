@@ -16,6 +16,8 @@ MATCH = {
     "deb": r"_amd64\.deb$",
     "appimage": r"\.AppImage$",
     "targz": r"linux-x86_64\.tar\.gz$",
+    "apk": r"android-arm64\.apk$",
+    "apkall": r"android-universal\.apk$",
 }
 
 page_path, rel_path = sys.argv[1], sys.argv[2]
@@ -46,6 +48,10 @@ for key, pattern in MATCH.items():
         return block
 
     page = re.sub(rf'<a class="file[^"]*" data-asset="{key}".*?</a>', fill, page, flags=re.S)
+
+# La pestaña de Android se muestra solo si el release trae el APK.
+if any(re.search(MATCH["apk"], a["name"], re.I) for a in rel.get("assets", [])):
+    page = page.replace('data-os="android" hidden>', 'data-os="android">', 1)
 
 open(page_path, "w", encoding="utf-8").write(page)
 print(f"index.html: versión {version or '?'}")

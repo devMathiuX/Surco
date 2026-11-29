@@ -1,0 +1,405 @@
+package io.github.devmathiux.surco.ui
+
+import android.app.Application
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import io.github.devmathiux.surco.R
+import io.github.devmathiux.surco.core
+import io.github.devmathiux.surco.core.Home
+import io.github.devmathiux.surco.core.PlaylistDetail
+import io.github.devmathiux.surco.core.PlaylistSummary
+import io.github.devmathiux.surco.core.Song
+import io.github.devmathiux.surco.core.Video
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+/** Pantallas de la app. Las de arriba son las pestañas de abajo. */
+sealed interface Screen {
+    data object Home : Screen
+    data object Search : Screen
+    data object Library : Screen
+    data class Playlist(val id: String, val from: Screen) : Screen
+    data class Player(val from: Screen) : Screen
+    data class Queue(val from: Screen) : Screen
+    data class Settings(val from: Screen) : Screen
+}
+
+class SurcoViewModel(private val app: Application) : AndroidViewModel(app) {
+    private val core = app.core
+
+    var screen by mutableStateOf<Screen>(Screen.Home)
+        private set
+    var palette by mutableStateOf(Palettes.first())
+        private set
+    var home by mutableStateOf<Home?>(null)
+        private set
+    var playlists by mutableStateOf<List<PlaylistSummary>>(emptyList())
+        private set
+    var openPlaylist by mutableStateOf<PlaylistDetail?>(null)
+        private set
+    var importing by mutableStateOf(false)
+        private set
+    var notice by mutableStateOf<String?>(null)
+        private set
+    /** La canción que suena está en favoritas. */
+    var currentFavorite by mutableStateOf(false)
+        private set
+
+    var query by mutableStateOf("")
+        private set
+    var suggestions by mutableStateOf<List<String>>(emptyList())
+        private set
+    var results by mutableStateOf<List<Video>>(emptyList())
+        private set
+    var searching by mutableStateOf(false)
+        private set
+    private var searchJob: Job? = null
+
+    // ── Cuenta ──
+    var accountEmail by mutableStateOf<String?>(null)
+        private set
+    /** Mail al que se mandó el código (paso 2 del login). */
+    var codeSentTo by mutableStateOf<String?>(null)
+        private set
+    var accountBusy by mutableStateOf(false)
+        private set
+    var syncing by mutableStateOf(false)
+        private set
+    var lastSyncOk by mutableStateOf(false)
+        private set
+    private var syncLoop: Job? = null
+
+    /** Versión nueva publicada (número y link a la página del release). */
+    var update by mutableStateOf<Pair<String, String>?>(null)
+        private set
+
+    init {
+        loadTheme()
+        reload()
+        accountEmail = runCatching { core.accountEmail() }.getOrNull()
+        checkUpdate()
+    }
+
+    /**
+     * Mira si hay un release más nuevo con APK. Los APK de prueba (debug)
+     * no avisan: son otra app.
+     */
+    private fun checkUpdate() {
+        val debuggable = app.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0
+        if (debuggable) return
+        val current = version()
+        viewModelScope.launch {
+            val found = withContext(Dispatchers.IO) {
+                runCatching {
+                    val conn = java.net.URL(RELEASES_API).openConnection() as java.net.HttpURLConnection
+                    conn.connectTimeout = 10_000
+                    conn.readTimeout = 10_000
+                    conn.setRequestProperty("Accept", "application/vnd.github+json")
+                    val json = org.json.JSONObject(conn.inputStream.bufferedReader().use { it.readText() })
+                    val tag = json.getString("tag_name").removePrefix("v")
+                    val assets = json.getJSONArray("assets")
+                    val hasApk = (0 until assets.length()).any { assets.getJSONObject(it).getString("name").endsWith(".apk") }
+                    if (hasApk && newer(tag, current)) tag to json.getString("html_url") else null
+                }.getOrNull()
+            }
+            update = found
+            if (found != null) notice = str(R.string.update_available, found.first)
+        }
+    }
+
+    private fun newer(a: String, b: String): Boolean {
+        val pa = a.split('.').map { it.toIntOrNull() ?: 0 }
+        val pb = b.split('.').map { it.toIntOrNull() ?: 0 }
+        for (i in 0 until maxOf(pa.size, pb.size)) {
+            val x = pa.getOrElse(i) { 0 }
+            val y = pb.getOrElse(i) { 0 }
+            if (x != y) return x > y
+        }
+        return false
+    }
+
+    /**
+     * Mientras la app está a la vista: sincroniza al abrir, sube lo que
+     * cambió cada 15 s y trae lo de la nube cada 5 min (como la PC).
+     */
+    fun startSyncLoop() {
+        if (syncLoop?.isActive == true) return
+        syncLoop = viewModelScope.launch {
+            var sincePull = 0L
+            syncNow()
+            while (true) {
+                delay(SYNC_TICK_MS)
+                sincePull += SYNC_TICK_MS
+                if (accountEmail == null) continue
+                val pending = withContext(Dispatchers.IO) { core.hasPendingChanges() }
+                if (pending || sincePull >= PULL_EVERY_MS) {
+                    sincePull = 0
+                    syncNow()
+                }
+            }
+        }
+    }
+
+    fun stopSyncLoop() {
+        syncLoop?.cancel()
+        syncLoop = null
+    }
+
+    fun syncNow() {
+        if (accountEmail == null || syncing) return
+        syncing = true
+        viewModelScope.launch {
+            try {
+                val r = core.syncNow()
+                lastSyncOk = true
+                if (r.changed.isNotEmpty()) {
+                    if ("settings" in r.changed) loadTheme()
+                    reload()
+                }
+            } catch (e: io.github.devmathiux.surco.core.SurcoException.SignedOut) {
+                accountEmail = null
+                notice = e.message
+            } catch (e: Exception) {
+                lastSyncOk = false
+                if (screen is Screen.Settings) notice = e.message
+            } finally {
+                syncing = false
+            }
+        }
+    }
+
+    fun sendCode(email: String) {
+        accountBusy = true
+        viewModelScope.launch {
+            try {
+                core.sendCode(email)
+                codeSentTo = email.trim()
+            } catch (e: Exception) {
+                notice = e.message
+            } finally {
+                accountBusy = false
+            }
+        }
+    }
+
+    fun verifyCode(code: String) {
+        val email = codeSentTo ?: return
+        accountBusy = true
+        viewModelScope.launch {
+            try {
+                accountEmail = core.verifyCode(email, code)
+                codeSentTo = null
+                syncNow()
+            } catch (e: Exception) {
+                notice = e.message
+            } finally {
+                accountBusy = false
+            }
+        }
+    }
+
+    fun changeEmail() {
+        codeSentTo = null
+    }
+
+    fun signOut() {
+        viewModelScope.launch {
+            runCatching { core.signOut() }
+            accountEmail = null
+            lastSyncOk = false
+        }
+    }
+
+    fun deleteAccount() {
+        accountBusy = true
+        viewModelScope.launch {
+            try {
+                core.deleteAccount()
+                accountEmail = null
+            } catch (e: Exception) {
+                notice = e.message
+            } finally {
+                accountBusy = false
+            }
+        }
+    }
+
+    private fun str(id: Int, vararg args: Any) = app.getString(id, *args)
+
+    private fun loadTheme() {
+        val id = runCatching { core.setting("theme") }.getOrNull()
+        val bg = runCatching { core.setting("theme_background") }.getOrNull()
+        val accent = runCatching { core.setting("theme_accent") }.getOrNull()
+        palette = palette(id, bg, accent)
+    }
+
+    fun setTheme(id: String) {
+        runCatching { core.setSetting("theme", id) }
+        loadTheme()
+    }
+
+    /** Relee la biblioteca y el inicio (después de importar, sincronizar…). */
+    fun reload() {
+        viewModelScope.launch {
+            val (lists, h) = withContext(Dispatchers.IO) {
+                runCatching { core.playlists() }.getOrDefault(emptyList()) to runCatching { core.home() }.getOrNull()
+            }
+            playlists = lists
+            home = h
+            (screen as? Screen.Playlist)?.let { loadPlaylist(it.id) }
+        }
+    }
+
+    private fun loadPlaylist(id: String) {
+        viewModelScope.launch {
+            openPlaylist = withContext(Dispatchers.IO) { runCatching { core.playlist(id) }.getOrNull() }
+        }
+    }
+
+    fun show(s: Screen) {
+        if (s is Screen.Playlist && (openPlaylist?.id != s.id)) {
+            openPlaylist = null
+            loadPlaylist(s.id)
+        }
+        if (s == Screen.Home) reload()
+        screen = s
+    }
+
+    /** Vuelve atrás; `false` si ya está en una pestaña principal. */
+    fun back(): Boolean {
+        val from = when (val s = screen) {
+            is Screen.Playlist -> s.from
+            is Screen.Player -> s.from
+            is Screen.Queue -> s.from
+            is Screen.Settings -> s.from
+            Screen.Search, Screen.Library -> Screen.Home
+            Screen.Home -> return false
+        }
+        show(from)
+        return true
+    }
+
+    fun import(link: String) {
+        if (link.isBlank() || importing) return
+        importing = true
+        viewModelScope.launch {
+            try {
+                val r = core.importSpotify(link.trim())
+                notice = (listOf(str(R.string.imported, r.playlist.name, r.playlist.trackCount.toInt())) + r.warnings)
+                    .joinToString("\n")
+                reload()
+            } catch (e: Exception) {
+                notice = e.message ?: str(R.string.import_failed)
+            } finally {
+                importing = false
+            }
+        }
+    }
+
+    private fun io(block: () -> Unit, after: () -> Unit = {}) {
+        viewModelScope.launch {
+            val err = withContext(Dispatchers.IO) { runCatching(block).exceptionOrNull() }
+            if (err != null) notice = err.message
+            after()
+        }
+    }
+
+    fun delete(id: String) = io({ core.deletePlaylist(id) }) { reload() }
+
+    fun createPlaylist(name: String, first: Song? = null) = io({
+        val p = core.createPlaylist(name)
+        first?.let { core.addToPlaylist(p.id, it) }
+    }) { reload() }
+
+    fun rename(id: String, name: String) = io({ core.renamePlaylist(id, name) }) { reload() }
+
+    fun addTo(p: PlaylistSummary, song: Song) {
+        viewModelScope.launch {
+            val added = withContext(Dispatchers.IO) { runCatching { core.addToPlaylist(p.id, song) } }
+            notice = added.fold(
+                { if (it) str(R.string.added_to, p.name) else str(R.string.already_in, p.name) },
+                { it.message },
+            )
+            reload()
+        }
+    }
+
+    fun removeFrom(id: String, index: Int) {
+        viewModelScope.launch {
+            val d = withContext(Dispatchers.IO) { runCatching { core.removeFromPlaylist(id, index.toUInt()) } }
+            d.onSuccess { openPlaylist = it }.onFailure { notice = it.message }
+            reload()
+        }
+    }
+
+    fun ownPlaylists(): List<PlaylistSummary> = runCatching { core.ownPlaylists() }.getOrDefault(emptyList())
+
+    fun toggleFavorite(song: Song) {
+        viewModelScope.launch {
+            val r = withContext(Dispatchers.IO) { runCatching { core.toggleFavorite(song, str(R.string.favorites)) } }
+            r.onSuccess { currentFavorite = it }.onFailure { notice = it.message }
+            reload()
+        }
+    }
+
+    /** Se llama cuando cambia la canción que suena. */
+    fun checkFavorite(song: Song?) {
+        if (song == null) {
+            currentFavorite = false
+            return
+        }
+        viewModelScope.launch {
+            currentFavorite = withContext(Dispatchers.IO) { runCatching { core.isFavorite(song) }.getOrDefault(false) }
+        }
+    }
+
+    fun isFavoritesPlaylist(id: String) = id == FAV_ID
+
+    fun dismissNotice() {
+        notice = null
+    }
+
+    fun version(): String = runCatching { core.version() }.getOrDefault("")
+
+    /** Busca mientras se escribe, con una pausa para no buscar letra por letra. */
+    fun search(text: String) {
+        query = text
+        searchJob?.cancel()
+        if (text.isBlank()) {
+            results = emptyList()
+            suggestions = emptyList()
+            searching = false
+            return
+        }
+        searchJob = viewModelScope.launch {
+            delay(TYPING_PAUSE_MS)
+            searching = true
+            launch {
+                suggestions = runCatching { core.suggestions(text, app.resources.configuration.locales[0].language) }
+                    .getOrDefault(emptyList()).take(5)
+            }
+            try {
+                results = core.searchVideos(text, 20u)
+            } catch (e: Exception) {
+                notice = e.message
+            } finally {
+                searching = false
+            }
+        }
+    }
+
+    companion object {
+        /** ID de favoritas (crates/mobile/src/library.rs, el mismo que la PC). */
+        const val FAV_ID = "favoritos"
+        private const val TYPING_PAUSE_MS = 450L
+        private const val SYNC_TICK_MS = 15_000L
+        private const val RELEASES_API = "https://api.github.com/repos/devMathiuX/Surco/releases/latest"
+        private const val PULL_EVERY_MS = 5 * 60_000L
+    }
+}
