@@ -7,8 +7,9 @@ license.workspace = true
 description = "Núcleo de Surco para el teléfono: lo que la app de Android (y después iOS) llama desde Kotlin/Swift vía UniFFI."
 
 [lib]
-# cdylib: libsurco_mobile.so para Android. lib: para los tests y el bindgen.
-crate-type = ["cdylib", "lib"]
+# cdylib: libsurco_mobile.so para Android. staticlib: libsurco_mobile.a para
+# iOS (va dentro del XCFramework). lib: para los tests y el bindgen.
+crate-type = ["cdylib", "staticlib", "lib"]
 
 [[bin]]
 # Genera los enlaces de Kotlin: cargo run -p surco-mobile --features cli --bin uniffi-bindgen -- generate ...

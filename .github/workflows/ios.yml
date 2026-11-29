@@ -1,0 +1,62 @@
+name: iOS
+
+# App de iPhone: compila el núcleo (crates/mobile) y la app en un runner
+# macOS, la abre en el simulador, saca capturas y arma un IPA sin firmar
+# (para instalar con SideStore, AltStore o Xcode). Todo queda como
+# artefactos del run.
+on:
+  pull_request:
+    paths: ["crates/**", "ios/**", "Cargo.*", ".github/workflows/ios.yml"]
+  push:
+    branches: [main]
+    paths: ["crates/**", "ios/**", "Cargo.*", ".github/workflows/ios.yml"]
+  workflow_dispatch:
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  ios:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-ios, aarch64-apple-ios-sim
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: ios
+      - name: XcodeGen
+        run: brew install xcodegen
+      - name: Núcleo de Rust (XCFramework + Swift)
+        run: ios/scripts/build-core.sh
+      - name: Proyecto de Xcode
+        working-directory: ios
+        run: xcodegen generate
+      - name: App para el simulador
+        working-directory: ios
+        run: |
+          xcodebuild -project Surco.xcodeproj -scheme Surco -configuration Debug \
+            -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath DerivedData CODE_SIGNING_ALLOWED=NO build | tail -n 40
+      - name: Capturas en el simulador
+        run: ios/scripts/screenshots.sh ios/DerivedData/Build/Products/Debug-iphonesimulator/Surco.app ios/build/screenshots
+      - name: IPA sin firmar
+        working-directory: ios
+        run: |
+          xcodebuild -project Surco.xcodeproj -scheme Surco -configuration Release \
+            -sdk iphoneos -destination 'generic/platform=iOS' \
+            -derivedDataPath DerivedData CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" build | tail -n 40
+          mkdir -p build/ipa/Payload
+          cp -R DerivedData/Build/Products/Release-iphoneos/Surco.app build/ipa/Payload/
+          (cd build/ipa && zip -qry ../Surco-unsigned.ipa Payload)
+          ls -lh build/Surco-unsigned.ipa
+      - uses: actions/upload-artifact@v4
+        with:
+          name: surco-ios-screenshots
+          path: ios/build/screenshots
+      - uses: actions/upload-artifact@v4
+        with:
+          name: surco-ios-unsigned-ipa
+          path: ios/build/Surco-unsigned.ipa
