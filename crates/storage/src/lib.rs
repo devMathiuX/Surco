@@ -4,6 +4,12 @@
 //!
 //! Un solo archivo `surco.db` en la carpeta de datos de la app. El esquema se
 //! versiona con `PRAGMA user_version` y se migra al abrir.
+//!
+//! Desde el esquema 3 todo lo que viaja a la cuenta (playlists, videos
+//! elegidos a mano, historial y algunos ajustes) lleva `mtime` (ms Unix del
+//! último cambio) y `dirty` (falta subirlo). Las playlists borradas quedan
+//! como marca (`deleted = 1`, sin canciones) para que el borrado llegue a los
+//! otros equipos.
 
 use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -30,7 +36,7 @@ pub enum Error {
 pub type Result<T> = std::result::Result<T, Error>;
 
 /// Versión actual del esquema.
-const SCHEMA_VERSION: i64 = 2;
+const SCHEMA_VERSION: i64 = 3;
 
 const SCHEMA_V1: &str = "
 CREATE TABLE playlists (
@@ -82,6 +88,39 @@ ALTER TABLE history ADD COLUMN duration_ms INTEGER;
 ALTER TABLE history ADD COLUMN spotify_id TEXT;
 ";
 
+/// Esquema 3: datos listos para sincronizar con la cuenta.
+const SCHEMA_V3: &str = "
+ALTER TABLE playlists ADD COLUMN mtime INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE playlists ADD COLUMN deleted INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE playlists ADD COLUMN dirty INTEGER NOT NULL DEFAULT 0;
+UPDATE playlists SET mtime = imported_at * 1000;
+ALTER TABLE matches ADD COLUMN mtime INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE matches ADD COLUMN dirty INTEGER NOT NULL DEFAULT 0;
+UPDATE matches SET mtime = updated_at * 1000;
+ALTER TABLE history ADD COLUMN uid TEXT;
+ALTER TABLE history ADD COLUMN dirty INTEGER NOT NULL DEFAULT 0;
+UPDATE history SET uid = lower(hex(randomblob(16)));
+CREATE UNIQUE INDEX history_uid ON history(uid);
+ALTER TABLE settings ADD COLUMN mtime INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE settings ADD COLUMN dirty INTEGER NOT NULL DEFAULT 0;
+CREATE TABLE sync_state (
+    key   TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+);
+";
+
+/// Ajustes que viajan con la cuenta (gustos, no cosas del equipo como la
+/// escala de la interfaz o la precarga).
+pub const SYNCED_SETTINGS: &[&str] = &[
+    "theme",
+    "theme_background",
+    "theme_accent",
+    "language",
+    "equalizer",
+    "autoplay",
+    "covers_in_list",
+];
+
 /// Cuántas entradas de historial se guardan como máximo.
 const HISTORY_LIMIT: i64 = 5_000;
 
@@ -131,9 +170,14 @@ impl std::fmt::Debug for Store {
 }
 
 fn now() -> i64 {
+    now_ms() / 1000
+}
+
+/// Milisegundos desde la época Unix (marca de cambio para sincronizar).
+pub fn now_ms() -> i64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_secs() as i64)
+        .map(|d| d.as_millis() as i64)
         .unwrap_or(0)
 }
 
@@ -174,6 +218,12 @@ impl Store {
             ))?;
             tracing::info!("base de datos migrada al esquema 2");
         }
+        if version < 3 {
+            conn.execute_batch(&format!(
+                "BEGIN; {SCHEMA_V3} PRAGMA user_version = 3; COMMIT;"
+            ))?;
+            tracing::info!("base de datos migrada al esquema 3");
+        }
         Ok(Self { conn })
     }
 
@@ -184,7 +234,7 @@ impl Store {
         let tx = self.conn.transaction()?;
         let position: i64 = match tx
             .query_row(
-                "SELECT position FROM playlists WHERE id = ?1",
+                "SELECT position FROM playlists WHERE id = ?1 AND deleted = 0",
                 [&playlist.id],
                 |r| r.get(0),
             )
@@ -192,16 +242,23 @@ impl Store {
         {
             Some(p) => p,
             None => tx.query_row(
-                "SELECT COALESCE(MAX(position) + 1, 0) FROM playlists",
+                "SELECT COALESCE(MAX(position) + 1, 0) FROM playlists WHERE deleted = 0",
                 [],
                 |r| r.get(0),
             )?,
         };
         tx.execute("DELETE FROM playlists WHERE id = ?1", [&playlist.id])?;
         tx.execute(
-            "INSERT INTO playlists (id, name, source, position, imported_at)
-             VALUES (?1, ?2, ?3, ?4, ?5)",
-            params![playlist.id, playlist.name, source, position, now()],
+            "INSERT INTO playlists (id, name, source, position, imported_at, mtime, dirty)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, 1)",
+            params![
+                playlist.id,
+                playlist.name,
+                source,
+                position,
+                now(),
+                now_ms()
+            ],
         )?;
         {
             let mut stmt = tx.prepare(
@@ -228,9 +285,9 @@ impl Store {
 
     /// Todas las playlists, en el orden en que se importaron.
     pub fn playlists(&self) -> Result<Vec<StoredPlaylist>> {
-        let mut stmt = self
-            .conn
-            .prepare("SELECT id, name, source FROM playlists ORDER BY position")?;
+        let mut stmt = self.conn.prepare(
+            "SELECT id, name, source FROM playlists WHERE deleted = 0 ORDER BY position",
+        )?;
         let heads = stmt
             .query_map([], |r| {
                 Ok((
@@ -283,17 +340,25 @@ impl Store {
     }
 
     /// Borra una playlist (los matches quedan: sirven si se vuelve a importar).
+    /// Queda una marca de borrada (sin canciones) para que el borrado viaje
+    /// a los otros equipos de la cuenta.
     pub fn delete_playlist(&mut self, id: &str) -> Result<()> {
-        self.conn
-            .execute("DELETE FROM playlists WHERE id = ?1", [id])?;
+        let tx = self.conn.transaction()?;
+        tx.execute("DELETE FROM tracks WHERE playlist_id = ?1", [id])?;
+        tx.execute(
+            "UPDATE playlists SET deleted = 1, mtime = ?2, dirty = 1 WHERE id = ?1",
+            params![id, now_ms()],
+        )?;
+        tx.commit()?;
         Ok(())
     }
 
     /// Cambia el nombre de una playlist.
     pub fn rename_playlist(&self, id: &str, name: &str) -> Result<()> {
         self.conn.execute(
-            "UPDATE playlists SET name = ?2 WHERE id = ?1",
-            params![id, name],
+            "UPDATE playlists SET name = ?2, mtime = ?3, dirty = 1
+             WHERE id = ?1 AND name != ?2",
+            params![id, name, now_ms()],
         )?;
         Ok(())
     }
@@ -301,14 +366,22 @@ impl Store {
     /// Cambia el ID de una playlist (la radio pasa a ser una playlist común).
     pub fn change_playlist_id(&mut self, old: &str, new: &str) -> Result<()> {
         let tx = self.conn.transaction()?;
-        tx.execute("PRAGMA defer_foreign_keys = ON", [])?;
+        let ms = now_ms();
+        // La vieja queda como marca de borrada y la nueva es otra fila.
+        tx.execute("DELETE FROM playlists WHERE id = ?1", [new])?;
         tx.execute(
-            "UPDATE playlists SET id = ?2 WHERE id = ?1",
-            params![old, new],
+            "INSERT INTO playlists (id, name, source, position, imported_at, mtime, dirty)
+             SELECT ?2, name, source, position, imported_at, ?3, 1
+             FROM playlists WHERE id = ?1",
+            params![old, new, ms],
         )?;
         tx.execute(
             "UPDATE tracks SET playlist_id = ?2 WHERE playlist_id = ?1",
             params![old, new],
+        )?;
+        tx.execute(
+            "UPDATE playlists SET deleted = 1, mtime = ?2, dirty = 1 WHERE id = ?1",
+            params![old, ms],
         )?;
         tx.execute(
             "UPDATE history SET playlist_id = ?2 WHERE playlist_id = ?1",
@@ -321,10 +394,12 @@ impl Store {
     /// Guarda el orden de la barra lateral: `ids` en el orden nuevo.
     pub fn set_playlist_order(&mut self, ids: &[&str]) -> Result<()> {
         let tx = self.conn.transaction()?;
+        let ms = now_ms();
         for (i, id) in ids.iter().enumerate() {
             tx.execute(
-                "UPDATE playlists SET position = ?2 WHERE id = ?1",
-                params![id, i as i64],
+                "UPDATE playlists SET position = ?2, mtime = ?3, dirty = 1
+                 WHERE id = ?1 AND position != ?2",
+                params![id, i as i64, ms],
             )?;
         }
         tx.commit()?;
@@ -335,8 +410,9 @@ impl Store {
     pub fn recent_playlists(&self, n: usize) -> Result<Vec<String>> {
         let mut stmt = self.conn.prepare(
             "SELECT h.playlist_id FROM history h
-             JOIN playlists p ON p.id = h.playlist_id
-             GROUP BY h.playlist_id ORDER BY MAX(h.id) DESC LIMIT ?1",
+             JOIN playlists p ON p.id = h.playlist_id AND p.deleted = 0
+             GROUP BY h.playlist_id ORDER BY MAX(h.played_at) DESC, MAX(h.id) DESC
+             LIMIT ?1",
         )?;
         let rows = stmt
             .query_map([n as i64], |r| r.get::<_, String>(0))?
@@ -346,22 +422,26 @@ impl Store {
 
     // ── Matches ─────────────────────────────────────────────────────────────
 
-    /// Guarda (o reemplaza) el match de una canción.
+    /// Guarda (o reemplaza) el match de una canción. Solo los elegidos a
+    /// mano viajan a la cuenta (y uno que deja de serlo, para borrarlo allá).
     pub fn save_match(&self, key: &str, m: &Match) -> Result<()> {
         self.conn.execute(
-            "INSERT INTO matches (key, youtube_id, score, manual, data, updated_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+            "INSERT INTO matches (key, youtube_id, score, manual, data, updated_at, mtime, dirty)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?4)
              ON CONFLICT(key) DO UPDATE SET
                youtube_id = excluded.youtube_id, score = excluded.score,
                manual = excluded.manual, data = excluded.data,
-               updated_at = excluded.updated_at",
+               updated_at = excluded.updated_at, mtime = excluded.mtime,
+               dirty = CASE WHEN excluded.manual OR matches.manual THEN 1
+                            ELSE matches.dirty END",
             params![
                 key,
                 m.youtube_id,
                 m.score,
                 m.manual,
                 serde_json::to_string(m)?,
-                now()
+                now(),
+                now_ms()
             ],
         )?;
         Ok(())
@@ -396,8 +476,9 @@ impl Store {
     ) -> Result<()> {
         self.conn.execute(
             "INSERT INTO history
-             (played_at, playlist_id, title, artists, youtube_id, album, duration_ms, spotify_id)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+             (played_at, playlist_id, title, artists, youtube_id, album, duration_ms,
+              spotify_id, uid, dirty)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, lower(hex(randomblob(16))), 1)",
             params![
                 now(),
                 playlist_id,
@@ -411,7 +492,9 @@ impl Store {
         )?;
         // Que no crezca sin límite.
         self.conn.execute(
-            "DELETE FROM history WHERE id <= (SELECT MAX(id) FROM history) - ?1",
+            "DELETE FROM history WHERE id IN (
+               SELECT id FROM history ORDER BY played_at DESC, id DESC
+               LIMIT -1 OFFSET ?1)",
             [HISTORY_LIMIT],
         )?;
         Ok(())
@@ -422,7 +505,7 @@ impl Store {
         let mut stmt = self.conn.prepare(
             "SELECT played_at, playlist_id, title, artists, youtube_id, album,
                     duration_ms, spotify_id
-             FROM history ORDER BY id DESC LIMIT ?1",
+             FROM history ORDER BY played_at DESC, id DESC LIMIT ?1",
         )?;
         let rows = stmt
             .query_map([n as i64], |r| {
@@ -474,11 +557,16 @@ impl Store {
             .optional()?)
     }
 
+    /// Guarda un ajuste. Los de [`SYNCED_SETTINGS`] quedan para subir a la
+    /// cuenta si cambiaron.
     pub fn set_setting(&self, key: &str, value: &str) -> Result<()> {
+        let synced = SYNCED_SETTINGS.contains(&key);
         self.conn.execute(
-            "INSERT INTO settings (key, value) VALUES (?1, ?2)
-             ON CONFLICT(key) DO UPDATE SET value = excluded.value",
-            params![key, value],
+            "INSERT INTO settings (key, value, mtime, dirty) VALUES (?1, ?2, ?3, ?4)
+             ON CONFLICT(key) DO UPDATE SET value = excluded.value,
+               mtime = excluded.mtime, dirty = excluded.dirty
+             WHERE settings.value != excluded.value",
+            params![key, value, now_ms(), synced],
         )?;
         Ok(())
     }
@@ -619,6 +707,86 @@ mod tests {
         let s = Store::init(conn)?;
         let old = &s.recent(1)?[0];
         assert_eq!((old.title.as_str(), old.duration_ms), ("T", 0));
+        Ok(())
+    }
+
+    #[test]
+    fn changes_are_marked_for_sync() -> Result<()> {
+        let mut s = Store::open_in_memory()?;
+        let dirty =
+            |s: &Store, sql: &str| -> i64 { s.conn.query_row(sql, [], |r| r.get(0)).unwrap() };
+        s.save_playlist(&playlist("a", 2), "CSV")?;
+        s.conn.execute("UPDATE playlists SET dirty = 0", [])?;
+        s.rename_playlist("a", "Lista a")?; // mismo nombre: nada cambia
+        assert_eq!(dirty(&s, "SELECT dirty FROM playlists WHERE id = 'a'"), 0);
+        s.rename_playlist("a", "Otra")?;
+        assert_eq!(dirty(&s, "SELECT dirty FROM playlists WHERE id = 'a'"), 1);
+
+        // Borrar deja la marca, sin canciones, y no aparece en la biblioteca.
+        s.delete_playlist("a")?;
+        assert!(s.playlists()?.is_empty());
+        assert_eq!(dirty(&s, "SELECT deleted FROM playlists WHERE id = 'a'"), 1);
+        assert_eq!(dirty(&s, "SELECT COUNT(*) FROM tracks"), 0);
+        // Volver a importarla la revive.
+        s.save_playlist(&playlist("a", 3), "CSV")?;
+        assert_eq!(s.playlists()?[0].playlist.tracks.len(), 3);
+
+        // Solo los videos elegidos a mano viajan.
+        s.save_match("auto", &a_match("aaaaaaaaaaa"))?;
+        let mut manual = a_match("bbbbbbbbbbb");
+        manual.manual = true;
+        s.save_match("hand", &manual)?;
+        assert_eq!(dirty(&s, "SELECT dirty FROM matches WHERE key = 'auto'"), 0);
+        assert_eq!(dirty(&s, "SELECT dirty FROM matches WHERE key = 'hand'"), 1);
+
+        // Solo los ajustes de gusto.
+        s.set_setting("theme", "3")?;
+        s.set_setting("ui_scale", "120")?;
+        assert_eq!(
+            dirty(&s, "SELECT dirty FROM settings WHERE key = 'theme'"),
+            1
+        );
+        assert_eq!(
+            dirty(&s, "SELECT dirty FROM settings WHERE key = 'ui_scale'"),
+            0
+        );
+
+        s.record_play(&track("x", "1"), None, None)?;
+        assert_eq!(
+            dirty(
+                &s,
+                "SELECT COUNT(*) FROM history WHERE dirty = 1 AND length(uid) = 32"
+            ),
+            1
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn migrates_schema_2_keeping_data() -> Result<()> {
+        let conn = Connection::open_in_memory()?;
+        conn.execute_batch(&format!("{SCHEMA_V1} {SCHEMA_V2} PRAGMA user_version = 2;"))?;
+        conn.execute(
+            "INSERT INTO playlists (id, name, source, position, imported_at)
+             VALUES ('p', 'P', 'CSV', 0, 10)",
+            [],
+        )?;
+        for t in [5, 7] {
+            conn.execute(
+                "INSERT INTO history (played_at, title, artists) VALUES (?1, 'T', '[]')",
+                [t],
+            )?;
+        }
+        let s = Store::init(conn)?;
+        assert_eq!(s.playlists()?.len(), 1);
+        let uids: i64 = s
+            .conn
+            .query_row("SELECT COUNT(DISTINCT uid) FROM history", [], |r| r.get(0))?;
+        assert_eq!(uids, 2);
+        let mtime: i64 = s
+            .conn
+            .query_row("SELECT mtime FROM playlists", [], |r| r.get(0))?;
+        assert_eq!(mtime, 10_000);
         Ok(())
     }
 
