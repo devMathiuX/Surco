@@ -113,7 +113,7 @@ async fn search_raw(query: &str, params: &str) -> Result<Value> {
 }
 
 /// Videos que coinciden con `query` (como `ytsearch` de yt-dlp).
-pub(crate) async fn search(query: &str, n: usize) -> Result<Vec<SearchResult>> {
+pub async fn search(query: &str, n: usize) -> Result<Vec<SearchResult>> {
     let r = search_raw(query, ONLY_VIDEOS).await.and_then(|v| {
         let videos: Vec<_> = items(&v).filter_map(video).take(n).collect();
         if videos.is_empty() {
@@ -126,7 +126,7 @@ pub(crate) async fn search(query: &str, n: usize) -> Result<Vec<SearchResult>> {
 }
 
 /// Canales que coinciden con `query`.
-pub(crate) async fn search_channels(query: &str, n: usize) -> Result<Vec<Listing>> {
+pub async fn search_channels(query: &str, n: usize) -> Result<Vec<Listing>> {
     let r = search_raw(query, ONLY_CHANNELS)
         .await
         .map(|v| items(&v).filter_map(channel).take(n).collect());
@@ -134,7 +134,7 @@ pub(crate) async fn search_channels(query: &str, n: usize) -> Result<Vec<Listing
 }
 
 /// Playlists que coinciden con `query`.
-pub(crate) async fn search_playlists(query: &str, n: usize) -> Result<Vec<Listing>> {
+pub async fn search_playlists(query: &str, n: usize) -> Result<Vec<Listing>> {
     let r = search_raw(query, ONLY_PLAYLISTS)
         .await
         .map(|v| items(&v).filter_map(playlist).take(n).collect());
@@ -300,7 +300,7 @@ fn parse_suggestions(bytes: &[u8]) -> Result<Vec<String>> {
 
 /// URL del audio pedida directamente a YouTube con el cliente de Vision Pro. `client` tiene que salir por IPv4, igual que la descarga
 /// (la URL queda atada a la IP que la pidió).
-pub(crate) async fn player(client: &reqwest::Client, video: &str) -> Result<StreamInfo> {
+pub async fn player(client: &reqwest::Client, video: &str) -> Result<StreamInfo> {
     let body = json!({
         "context": {"client": {
             "clientName": VR_NAME,

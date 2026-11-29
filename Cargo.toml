@@ -9,6 +9,7 @@ members = [
     "crates/storage",
     "crates/sync",
     "crates/app",
+    "crates/mobile",
     "tools/eval_resolver",
 ]
 

@@ -25,3 +25,35 @@ jobs:
       - run: cargo clippy --workspace --all-targets -- -D warnings
       - run: cargo test --workspace
       - run: cargo build --release
+
+  # Núcleo de la app de Android: crates/mobile compilado con el NDK para
+  # teléfonos (arm64-v8a) y emulador (x86_64), más los enlaces de Kotlin.
+  android-core:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android, x86_64-linux-android
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: android
+      - name: cargo-ndk
+        run: cargo install cargo-ndk --locked --version 4.1.2
+      - name: Compilar para Android
+        # El runner trae el NDK en ANDROID_NDK_LATEST_HOME.
+        env:
+          ANDROID_NDK_HOME: ${{ env.ANDROID_NDK_LATEST_HOME }}
+        run: cargo ndk -t arm64-v8a -t x86_64 --platform 26 -o jniLibs build -p surco-mobile --release
+      - name: Enlaces de Kotlin
+        # Se leen de la compilación del host: la de release va sin símbolos.
+        run: |
+          cargo build -p surco-mobile
+          cargo run -p surco-mobile --features cli --bin uniffi-bindgen -- \
+            generate --library target/debug/libsurco_mobile.so --language kotlin --out-dir kotlin
+      - uses: actions/upload-artifact@v4
+        with:
+          name: surco-android-core
+          path: |
+            jniLibs
+            kotlin

@@ -86,7 +86,7 @@ impl Match {
     }
 }
 
-type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
+pub type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 
 /// Algo que busca videos. En la app es yt-dlp; en los tests, un falso.
 pub trait Searcher: Send + Sync {
