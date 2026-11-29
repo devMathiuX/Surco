@@ -8,6 +8,7 @@ mod i18n;
 mod backdrop;
 mod bar;
 mod covers;
+mod favorites;
 mod gpu;
 mod greeting;
 mod home;
@@ -442,6 +443,8 @@ enum Message {
     ClearAudioCache,
     /// Radio de canciones parecidas a la que suena.
     StartRadio,
+    /// Agregar o quitar de favoritas.
+    ToggleFavorite(surco_core::Track),
     RadioLoaded(bool, radio::RadioResult),
     Precached(String, Result<Match, String>),
     /// Termina la pausa de la precarga después de un rechazo de YouTube.
@@ -864,6 +867,10 @@ impl Surco {
             }
             Message::SettingsQuery(q) => self.settings_query = q,
             Message::ClearAudioCache => self.clear_audio_cache(),
+            Message::ToggleFavorite(track) => {
+                self.song_menu = None;
+                self.toggle_favorite(track);
+            }
             Message::StartRadio => {
                 let task = self.start_radio(false);
                 if self.radio_loading {

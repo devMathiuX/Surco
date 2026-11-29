@@ -638,7 +638,7 @@ impl Surco {
         let mut playlists = Column::new().spacing(2);
         let mut others = 0;
         for (i, (p, _)) in self.playlists.iter().enumerate() {
-            if menu.from.is_some_and(|(fp, _)| fp == i) {
+            if menu.from.is_some_and(|(fp, _)| fp == i) || p.id == crate::favorites::FAV_ID {
                 continue;
             }
             others += 1;
@@ -697,6 +697,18 @@ impl Surco {
                     AddTarget::NewPlaylist,
                     false
                 ),
+                button(
+                    text(if self.is_favorite(&menu.track) {
+                        tr!("♥ Quitar de favoritas", "♥ Remove from favorites")
+                    } else {
+                        tr!("♡ Favoritas", "♡ Favorites")
+                    })
+                    .size(theme::SIZE_S)
+                )
+                .on_press(Message::ToggleFavorite(menu.track.clone()))
+                .width(Length::Fill)
+                .padding([8, 10])
+                .style(theme::list_button(false)),
             ]
             .spacing(2),
         ]
@@ -726,7 +738,7 @@ impl Surco {
             ));
         }
         // Alto aproximado, para saber si entra abajo del mouse.
-        let rows = 3 + others + usize::from(menu.from.is_some());
+        let rows = 4 + others + usize::from(menu.from.is_some());
         let extra = if others > 0 { 30.0 } else { 0.0 };
         let height = (70.0 + rows as f32 * 37.0 + extra).min(MENU_MAX);
         let card = container(col.clip(true))

@@ -216,7 +216,7 @@ impl Surco {
         .width(Length::Fill)
         .height(COVER);
 
-        let left = row![cover, info]
+        let left = row![cover, info, self.favorite_button()]
             .spacing(12)
             .align_y(Alignment::Center)
             .width(Length::Fill);

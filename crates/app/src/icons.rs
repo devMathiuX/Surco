@@ -39,6 +39,9 @@ pub enum Kind {
     Edit,
     /// Cambiar el video (pantalla con flechas de cambio alrededor).
     SwapVideo,
+    /// Favorita (corazón vacío) y ya favorita (lleno).
+    Heart,
+    HeartOn,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -204,6 +207,23 @@ impl<Message> canvas::Program<Message> for Icon {
                 // Puntas.
                 frame.fill(&poly(&[(17.3, 4.0), (20.6, 7.8), (16.0, 8.4)]), self.color);
                 frame.fill(&poly(&[(6.7, 20.0), (3.4, 16.2), (8.0, 15.6)]), self.color);
+            }
+            Kind::Heart | Kind::HeartOn => {
+                let heart = Path::new(|b| {
+                    b.move_to(p(12.0, 20.0));
+                    b.bezier_curve_to(p(5.5, 15.5), p(3.0, 12.0), p(3.0, 8.75));
+                    b.bezier_curve_to(p(3.0, 6.0), p(5.2, 4.0), p(7.75, 4.0));
+                    b.bezier_curve_to(p(9.6, 4.0), p(11.1, 5.0), p(12.0, 6.6));
+                    b.bezier_curve_to(p(12.9, 5.0), p(14.4, 4.0), p(16.25, 4.0));
+                    b.bezier_curve_to(p(18.8, 4.0), p(21.0, 6.0), p(21.0, 8.75));
+                    b.bezier_curve_to(p(21.0, 12.0), p(18.5, 15.5), p(12.0, 20.0));
+                    b.close();
+                });
+                if self.kind == Kind::HeartOn {
+                    frame.fill(&heart, self.color);
+                } else {
+                    frame.stroke(&heart, line(1.8));
+                }
             }
             Kind::Edit => {
                 // Lápiz en diagonal: cuerpo, punta y una raya abajo.

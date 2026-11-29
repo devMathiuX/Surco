@@ -426,3 +426,11 @@ Surco no está afiliado, asociado ni respaldado por YouTube, Google ni Spotify. 
 - **Repetir solo la playlist.** `Active::auto` guarda los índices de las parecidas que sumó la cola sin fin (`extend_endless`). Con "repetir" prendido no se suman más, y al prenderlo en una cola que salió de una playlist se sacan con `Active::drop_auto` (menos la que suena). Lo agregado a mano queda. `auto` también se guarda en el retomar (`resume.rs`).
 - **Avisos que se van solos.** `update()` compara el aviso antes y después de cada mensaje; si cambió, programa `Message::NoticeExpired(id)` a los 4 s (10 s los errores) y solo se borra si sigue siendo ese aviso.
 - **Reinicio tras instalar el `.deb` desde la terminal.** Sin `pkexec`, Surco guarda la versión de `dpkg-query -W surco` antes de abrir la terminal y la mira cada 2 s (`UpdateMsg::PollDeb`). Cuando cambia, se cierra y abre `/usr/bin/surco`, igual que con `pkexec`.
+
+### Detalles de la 1.4.0 (preparación para cuentas)
+
+- **Esquema 3 de la base.** Lo que va a viajar a la cuenta lleva `mtime` (ms Unix del último cambio) y `dirty` (falta subirlo): playlists, matches y ajustes. El historial suma `uid` (32 caracteres al azar, el mismo en todos los equipos) y `dirty`, y se ordena por `played_at` (antes por `id`, que choca entre equipos). Tabla nueva `sync_state` para los cursores de la sincronización.
+- **Borrar una playlist deja una marca** (`deleted = 1`, sin canciones) para que el borrado llegue a los otros equipos. `change_playlist_id` (radio que pasa a playlist) deja la vieja como borrada y crea otra fila.
+- **Qué se marca.** Solo los matches elegidos a mano (y uno que deja de serlo, para borrarlo allá) y solo los ajustes de `SYNCED_SETTINGS` (tema, colores, idioma, ecualizador, autoplay, portadas en la lista). La escala, la precarga, la GPU y la cola para retomar quedan en el equipo.
+- **Favoritas** (`crates/app/src/favorites.rs`) es una playlist propia con ID fijo `favoritos`, así viaja como cualquier otra. Corazón en la barra (canción que suena) y opción en el menú de cada canción.
+- **Supabase.** El esquema del servidor está en `supabase/migrations/`: tablas con `user_id`, `updated_at`, `deleted` y `server_at`, RLS por usuario y un trigger que no deja pisar una fila con una más vieja. Plan completo en el doc de cuentas y sincronización.
