@@ -160,6 +160,8 @@ dependencies {
 
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.mockito:mockito-core:5.14.2")
+    // JNA de escritorio para cargar el núcleo compilado para el host en los tests.
+    testImplementation("net.java.dev.jna:jna:5.15.0")
 
     // UniFFI habla con la .so a través de JNA.
     implementation("net.java.dev.jna:jna:5.15.0@aar")

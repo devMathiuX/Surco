@@ -15,11 +15,13 @@ import androidx.media3.datasource.ResolvingDataSource
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.session.DefaultMediaNotificationProvider
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 import io.github.devmathiux.surco.MainActivity
+import io.github.devmathiux.surco.R
 import io.github.devmathiux.surco.core
 import kotlinx.coroutines.runBlocking
 import okhttp3.Dns
@@ -94,6 +96,9 @@ class PlaybackService : MediaSessionService() {
             this, 0, Intent(this, MainActivity::class.java),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
+        setMediaNotificationProvider(
+            DefaultMediaNotificationProvider.Builder(this).build().apply { setSmallIcon(R.drawable.ic_notification) },
+        )
         session = MediaSession.Builder(this, player)
             .setSessionActivity(open)
             .setCallback(Callback())
@@ -131,7 +136,7 @@ class PlaybackService : MediaSessionService() {
                     is Playable.FromVideo -> playable.id
                     is Playable.FromSong -> core.resolve(playable.song).youtubeId
                 }
-                videos[mediaKey] = video
+                if (videos.put(mediaKey, video) == null) showArtwork(mediaKey, video)
                 val stream = core.stream(video, refresh.remove(mediaKey))
                 recordIfCurrent(mediaKey, playable)
                 stream
@@ -139,6 +144,23 @@ class PlaybackService : MediaSessionService() {
         } catch (e: Exception) {
             Log.w(TAG, "no se pudo cargar $mediaKey", e)
             throw IOException(e.message ?: "no se pudo cargar la canción", e)
+        }
+    }
+
+    /**
+     * Pone la miniatura del video en la notificación y la pantalla bloqueada
+     * cuando recién se supo qué video es. Cambiar solo los metadatos no corta
+     * la reproducción.
+     */
+    private fun showArtwork(mediaKey: String, video: String) {
+        val player = session?.player ?: return
+        android.os.Handler(player.applicationLooper).post {
+            val index = (0 until player.mediaItemCount).firstOrNull { player.getMediaItemAt(it).mediaId == mediaKey }
+                ?: return@post
+            val item = player.getMediaItemAt(index)
+            if (item.mediaMetadata.artworkUri != null) return@post
+            val meta = item.mediaMetadata.buildUpon().setArtworkUri(thumbnail(video)).build()
+            player.replaceMediaItem(index, item.buildUpon().setMediaMetadata(meta).build())
         }
     }
 
