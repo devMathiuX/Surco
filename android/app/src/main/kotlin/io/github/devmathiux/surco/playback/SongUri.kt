@@ -13,7 +13,8 @@ import io.github.devmathiux.surco.core.Song
  * - `surco://video?v=ID`: un video de YouTube concreto (del buscador).
  */
 sealed interface Playable {
-    data class FromSong(val song: Song, val playlistId: String?) : Playable
+    /** `video`: el video ya elegido (del historial o de la caché), si se sabe. */
+    data class FromSong(val song: Song, val playlistId: String?, val video: String? = null) : Playable
     data class FromVideo(val id: String, val title: String, val channel: String?) : Playable
 
     companion object {
@@ -32,6 +33,7 @@ sealed interface Playable {
                         spotifyId = uri.getQueryParameter("s"),
                     ),
                     uri.getQueryParameter("p"),
+                    uri.getQueryParameter("v"),
                 )
                 "video" -> uri.getQueryParameter("v")?.let {
                     FromVideo(it, uri.getQueryParameter("t").orEmpty(), uri.getQueryParameter("c"))
@@ -48,7 +50,7 @@ fun Playable.historySong(): Song = when (this) {
     is Playable.FromVideo -> Song(title, listOfNotNull(channel), null, 0u, null, null)
 }
 
-fun Song.toMediaItem(playlistId: String?, index: Int): MediaItem {
+fun Song.toMediaItem(playlistId: String?, index: Int, video: String? = null): MediaItem {
     val uri = Uri.Builder().scheme(Playable.SCHEME).authority("song")
         .appendQueryParameter("t", title)
         .apply { artists.forEach { appendQueryParameter("a", it) } }
@@ -57,6 +59,7 @@ fun Song.toMediaItem(playlistId: String?, index: Int): MediaItem {
         .apply { isrc?.let { appendQueryParameter("i", it) } }
         .apply { spotifyId?.let { appendQueryParameter("s", it) } }
         .apply { playlistId?.let { appendQueryParameter("p", it) } }
+        .apply { video?.let { appendQueryParameter("v", it) } }
         .build()
     return mediaItem(
         id = "${playlistId ?: "cola"}#$index#${spotifyId ?: title}",
@@ -64,7 +67,7 @@ fun Song.toMediaItem(playlistId: String?, index: Int): MediaItem {
         title = title,
         artist = artists.joinToString(", "),
         album = album,
-        artwork = null,
+        artwork = video?.let(::thumbnail),
     )
 }
 

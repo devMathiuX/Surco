@@ -134,7 +134,7 @@ class PlaybackService : MediaSessionService() {
             runBlocking {
                 val video = when (playable) {
                     is Playable.FromVideo -> playable.id
-                    is Playable.FromSong -> core.resolve(playable.song).youtubeId
+                    is Playable.FromSong -> playable.video ?: core.resolve(playable.song).youtubeId
                 }
                 if (videos.put(mediaKey, video) == null) showArtwork(mediaKey, video)
                 val stream = core.stream(video, refresh.remove(mediaKey))

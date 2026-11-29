@@ -19,6 +19,10 @@ use surco_provider::{innertube, HttpClient, StreamInfo, STREAM_URL_TTL};
 use surco_resolver::{cache_key, BoxFuture, Candidate, Match, Resolver, Searcher};
 use surco_storage::Store;
 
+mod library;
+
+pub use library::{Home, PlayedSong, FAV_ID, OWN_SOURCE};
+
 uniffi::setup_scaffolding!();
 
 /// Nombre del archivo de la base de datos dentro de la carpeta de datos.
@@ -124,6 +128,10 @@ pub struct PlaylistDetail {
     pub id: String,
     pub name: String,
     pub songs: Vec<Song>,
+    /// Video ya elegido de cada canción (para la portada), si se sabe.
+    pub videos: Vec<Option<String>>,
+    /// Es propia (o favoritas): se le pueden sacar canciones.
+    pub editable: bool,
 }
 
 impl From<Playlist> for PlaylistDetail {
@@ -131,7 +139,9 @@ impl From<Playlist> for PlaylistDetail {
         Self {
             id: p.id,
             name: p.name,
+            videos: vec![None; p.tracks.len()],
             songs: p.tracks.into_iter().map(Song::from).collect(),
+            editable: false,
         }
     }
 }
@@ -261,6 +271,22 @@ impl Core {
         (at.elapsed() < STREAM_URL_TTL).then(|| info.clone())
     }
 
+    /// La playlist con los videos ya elegidos de sus canciones.
+    pub(crate) fn detail(&self, stored: surco_storage::StoredPlaylist) -> PlaylistDetail {
+        let videos = stored
+            .playlist
+            .tracks
+            .iter()
+            .map(|t| self.resolver.cached(t).map(|m| m.youtube_id))
+            .collect();
+        let editable = stored.source == library::OWN_SOURCE;
+        PlaylistDetail {
+            videos,
+            editable,
+            ..stored.playlist.into()
+        }
+    }
+
     fn summary(stored: &surco_storage::StoredPlaylist) -> PlaylistSummary {
         PlaylistSummary {
             id: stored.playlist.id.clone(),
@@ -311,12 +337,13 @@ impl Core {
 
     /// Una playlist con sus canciones.
     pub fn playlist(&self, id: String) -> Result<PlaylistDetail> {
-        self.store()?
+        let stored = self
+            .store()?
             .playlists()?
             .into_iter()
             .find(|p| p.playlist.id == id)
-            .map(|p| p.playlist.into())
-            .ok_or_else(|| SurcoError::Invalid(format!("no existe la playlist {id}")))
+            .ok_or_else(|| SurcoError::Invalid(format!("no existe la playlist {id}")))?;
+        Ok(self.detail(stored))
     }
 
     /// Importa una playlist de Spotify (link, URI o ID) y la guarda.

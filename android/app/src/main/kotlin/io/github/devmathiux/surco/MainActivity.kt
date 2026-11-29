@@ -36,18 +36,26 @@ class MainActivity : ComponentActivity() {
             }
         })
         setContent {
-            SurcoTheme { SurcoScreen(vm, player, shared) }
+            SurcoTheme(vm.palette) { SurcoScreen(vm, player, shared) }
         }
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        sharedLink(intent)?.let(vm::import)
+        sharedLink(intent)?.let {
+            vm.show(io.github.devmathiux.surco.ui.Screen.Library)
+            vm.import(it)
+        }
     }
 
     override fun onStart() {
         super.onStart()
-        lifecycleScope.launch { player.connect(this@MainActivity) }
+        lifecycleScope.launch { player.connect(this@MainActivity, lifecycleScope) }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        vm.reload()
     }
 
     override fun onStop() {
