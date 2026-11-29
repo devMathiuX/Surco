@@ -166,12 +166,13 @@ final class Player {
     }
 
     private func start(video: String, item: QueueItem) {
+        AudioLoader.lastError = nil
         let asset = AVURLAsset(url: AudioLoader.url(video: video))
         asset.resourceLoader.setDelegate(loader, queue: loader.queue)
         let playerItem = AVPlayerItem(asset: asset)
         statusObserver = playerItem.observe(\.status) { [weak self] observed, _ in
             let failed = observed.status == .failed
-            let message = observed.error.map { "\($0.localizedDescription)" }
+            let message = AudioLoader.lastError ?? observed.error.map { "\($0)" }
             Task { @MainActor in
                 guard let self else { return }
                 if failed { self.error = message ?? "No se pudo reproducir" }

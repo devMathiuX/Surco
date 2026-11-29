@@ -12,6 +12,9 @@ final class AudioLoader: NSObject, AVAssetResourceLoaderDelegate {
     static let chunk: UInt64 = 1 << 20
 
     let queue = DispatchQueue(label: "surco.audio")
+    /// Último error al bajar audio, para mostrarlo (AVPlayer lo cambia por
+    /// "The operation could not be completed").
+    nonisolated(unsafe) static var lastError: String?
     private let core: Core
     /// Pedidos en curso (solo se tocan desde `queue`).
     private var tasks: [ObjectIdentifier: Task<Void, Never>] = [:]
@@ -39,6 +42,7 @@ final class AudioLoader: NSObject, AVAssetResourceLoaderDelegate {
             } catch is CancellationError {
                 // AVPlayer ya no lo quiere (seek o cambio de canción).
             } catch {
+                Self.lastError = "\(error)"
                 request.finishLoading(with: error)
             }
             self?.queue.async { self?.tasks[key] = nil }
