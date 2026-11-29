@@ -291,7 +291,7 @@ private fun HomeScreen(vm: SurcoViewModel, player: PlayerConnection) {
     }
 }
 
-private fun List<PlayedSong>.mediaItems(key: String) = mapIndexed { i, p -> p.song.toMediaItem(key, i, p.youtubeId) }
+private fun List<PlayedSong>.mediaItems(key: String) = mapIndexed { i, p -> p.song.toMediaItem(null, i, p.youtubeId, list = key) }
 
 private fun androidx.compose.foundation.lazy.LazyListScope.playedRows(
     songs: List<PlayedSong>,
@@ -482,7 +482,7 @@ private fun SearchScreen(vm: SurcoViewModel, player: PlayerConnection) {
         if (vm.searching) LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 4.dp), color = P.accent)
         val items = remember(vm.results) { vm.results.map { videoMediaItem(it.id, it.title, it.channel) } }
         LazyColumn {
-            itemsIndexed(vm.results, key = { _, v -> v.id }) { i, v ->
+            itemsIndexed(vm.results, key = { i, v -> "$i-${v.id}" }) { i, v ->
                 SongRow(
                     title = v.title,
                     subtitle = listOfNotNull(v.channel, v.durationSecs?.let { formatMs(it.toLong() * 1000) }).joinToString(" · "),

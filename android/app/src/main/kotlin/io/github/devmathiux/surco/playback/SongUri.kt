@@ -50,7 +50,11 @@ fun Playable.historySong(): Song = when (this) {
     is Playable.FromVideo -> Song(title, listOfNotNull(channel), null, 0u, null, null)
 }
 
-fun Song.toMediaItem(playlistId: String?, index: Int, video: String? = null): MediaItem {
+/**
+ * `playlistId` queda en el historial (solo para playlists de verdad);
+ * `list` distingue listas que no son playlists (inicio) en el ID.
+ */
+fun Song.toMediaItem(playlistId: String?, index: Int, video: String? = null, list: String? = null): MediaItem {
     val uri = Uri.Builder().scheme(Playable.SCHEME).authority("song")
         .appendQueryParameter("t", title)
         .apply { artists.forEach { appendQueryParameter("a", it) } }
@@ -62,7 +66,7 @@ fun Song.toMediaItem(playlistId: String?, index: Int, video: String? = null): Me
         .apply { video?.let { appendQueryParameter("v", it) } }
         .build()
     return mediaItem(
-        id = "${playlistId ?: "cola"}#$index#${spotifyId ?: title}",
+        id = "${playlistId ?: list ?: "cola"}#$index#${spotifyId ?: title}",
         uri = uri,
         title = title,
         artist = artists.joinToString(", "),
