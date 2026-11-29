@@ -321,6 +321,34 @@ Los enlaces de Kotlin se generan desde la compilación del host
 (`target/debug/libsurco_mobile.so`): la de release va sin símbolos y UniFFI
 no puede leerla. `-PskipRust` saltea los dos pasos de Rust.
 
+## App de iPhone (`ios/`)
+
+Interfaz en SwiftUI sobre el mismo núcleo (`crates/mobile`), que UniFFI
+expone a Swift como el módulo `SurcoCore`. No hay Mac en el flujo de
+desarrollo: todo compila en runners macOS de GitHub Actions.
+
+- **Núcleo:** `ios/scripts/build-core.sh` compila `surco-mobile` como
+  `staticlib` para `aarch64-apple-ios` y `aarch64-apple-ios-sim`, arma
+  `ios/build/SurcoCore.xcframework` y genera `ios/build/generated/SurcoCore.swift`.
+- **Proyecto:** `ios/project.yml` (XcodeGen); el `.xcodeproj` no se versiona.
+  Paquete `io.github.devmathiux.surco`, iOS 17 o más.
+- **Reproducción:** AVPlayer con un `AVAssetResourceLoaderDelegate`
+  (`AudioLoader.swift`, esquema `surco-audio://<video>`) que pide bloques
+  de 1 MiB a `Core::read_audio` (IPv4, User-Agent del stream, otra URL si
+  YouTube contesta 403/410). Audio en segundo plano, pantalla bloqueada y
+  controles remotos con `MPNowPlayingInfoCenter`/`MPRemoteCommandCenter`.
+- **Ecualizador:** `MTAudioProcessingTap` con los mismos filtros que la PC.
+- **Textos:** `ios/scripts/strings.py` genera `Strings.swift` desde los
+  `strings.xml` de Android.
+- **CI (`ios.yml`):** compila, abre la app en el simulador con datos de
+  prueba (`ios/scripts/screenshots.sh`, variables `SURCO_*`), sube las
+  capturas y un IPA sin firmar como artefactos. En el simulador el audio
+  falla: YouTube pide verificar que no sos un bot a las IPs de GitHub.
+- **Release:** `release.yml` sube `Surco-<versión>-ios.ipa` al Release
+  (`ios/scripts/build-ipa.sh`, versión tomada de `Cargo.toml`), y
+  `web/sidestore.py` publica la fuente de SideStore/AltStore
+  (`sidestore.json` en la página) apuntando a ese IPA.
+
 ## Estructura
 
 ```

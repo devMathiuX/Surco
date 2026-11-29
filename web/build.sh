@@ -5,7 +5,8 @@
 #
 # - <carpeta-del-sitio> es lo que se publica en la rama gh-pages. Puede traer el
 #   repo APT (dists/, pool/, install.sh, surco.gpg...): no se toca, solo se
-#   agregan o pisan index.html, favicon.png, img/, release.json y apt/index.html.
+#   agregan o pisan index.html, favicon.png, img/, release.json, sidestore.json
+#   y apt/index.html.
 # - <url-base> es donde queda publicado, p. ej. https://devmathiux.github.io/Surco
 # - Si hay GITHUB_REPOSITORY y gh, escribe release.json con el último Release
 #   (la página lo lee para los links de descarga; si falta, usa la API de GitHub).
@@ -24,7 +25,7 @@ touch "$site/.nojekyll"
 
 if [ -n "${GITHUB_REPOSITORY:-}" ] && command -v gh >/dev/null; then
     if gh api "repos/$GITHUB_REPOSITORY/releases/latest" \
-        --jq '{tag_name, html_url, assets: [.assets[] | {name, size, browser_download_url}]}' \
+        --jq '{tag_name, html_url, published_at, assets: [.assets[] | {name, size, browser_download_url}]}' \
         > "$site/release.json.tmp"; then
         mv "$site/release.json.tmp" "$site/release.json"
         echo "release.json: $(grep -o '"tag_name":"[^"]*"' "$site/release.json")"
@@ -38,6 +39,8 @@ fi
 # aun sin JavaScript (y para buscadores). El <script> los vuelve a pisar igual.
 if [ -f "$site/release.json" ]; then
     python3 "$here/stamp.py" "$site/index.html" "$site/release.json"
+    # Fuente de SideStore/AltStore con el IPA de iPhone (si el Release lo trae).
+    python3 "$here/sidestore.py" "$site/release.json" "$base_url" "$site/sidestore.json"
 fi
 
 # Página del repo APT en apt/ (la raíz es la landing). Solo si el repo existe.

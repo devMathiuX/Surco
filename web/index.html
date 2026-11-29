@@ -244,6 +244,8 @@ h2 { font-size: clamp(30px, 4vw, 44px); line-height: 1.1; letter-spacing: -.025e
 .cmd { position: relative; margin: 10px 0 0; }
 .cmd pre { margin: 0; padding: 14px 54px 14px 16px; border-radius: 12px; background: var(--bg); border: 1px solid var(--line); overflow-x: auto; color: #d6dbe5; }
 .cmd pre::before { content: "$ "; color: var(--muted); }
+.cmd.url pre { white-space: pre-wrap; word-break: break-all; }
+.cmd.url pre::before { content: none; }
 .copy {
   position: absolute; right: 8px; top: 8px; width: 34px; height: 34px; border-radius: 8px; display: grid; place-items: center;
   border: 1px solid var(--line); background: var(--panel); color: var(--muted); cursor: pointer; transition: color .2s, border-color .2s;
@@ -519,6 +521,8 @@ footer .legal { max-width: 70em; margin: 0; line-height: 1.6; font-size: 13px; }
         <svg viewBox="0 0 24 24" fill="currentColor"><path d="M12.5 2c-2.3 0-3.6 1.9-3.6 4.4 0 1.5.3 2.4-.5 3.6-1 1.5-2.8 3.4-3.1 6-.1 1 .3 1.8.8 2.2-.6.3-1.3.7-1.1 1.4.3.9 1.9.6 3.4 1.3 1.4.6 2.6.2 3-.6h2.4c.4.8 1.6 1.4 3 .6 1.4-.8 3.2-.7 3.2-1.6 0-.6-.6-1-1.1-1.3.5-.5.9-1.4.7-2.4-.4-2.4-2.1-4.2-3-5.6-.8-1.2-.6-2.2-.6-3.6C16 3.9 14.8 2 12.5 2m-1.3 3.8c.5 0 .8.6.8 1.3 0 .3-.1.5-.2.7l-.6-.2c.1-.1.1-.3.1-.5 0-.4-.2-.6-.4-.6s-.4.3-.4.7v.2l-.5-.2v-.1c0-.7.5-1.3 1.2-1.3m2.6 0c.7 0 1.1.6 1.1 1.3 0 .2 0 .3-.1.5l-.3-.1h-.2c.1-.1.1-.3.1-.4 0-.4-.3-.7-.6-.7s-.6.3-.6.7v.2l-.5-.2c0-.8.5-1.3 1.1-1.3m-1.4 2.6c.6 0 1.4.3 2.2.6.4.1.6.4.5.7-.1.4-.4.5-.9.8-.5.3-1 .7-1.8.7s-1.2-.4-1.6-.7c-.2-.2-.4-.3-.6-.4-.4-.2-.4-.5-.2-.8.1-.2.4-.3.7-.5.6-.3 1-.4 1.7-.4"/></svg>Linux</button>
       <button type="button" class="tab" role="tab" id="tab-android" aria-controls="p-android" aria-selected="false" data-os="android" hidden>
         <svg viewBox="0 0 24 24" fill="currentColor"><path d="M17.6 9.5 19.4 6.4a.4.4 0 0 0-.7-.4l-1.8 3.1A11 11 0 0 0 12 8c-1.8 0-3.4.4-4.9 1.1L5.3 6a.4.4 0 0 0-.7.4l1.8 3.1A9.8 9.8 0 0 0 1.5 17h21a9.8 9.8 0 0 0-4.9-7.5M7 14.3a1 1 0 1 1 0-2 1 1 0 0 1 0 2m10 0a1 1 0 1 1 0-2 1 1 0 0 1 0 2"/></svg>Android</button>
+      <button type="button" class="tab" role="tab" id="tab-ios" aria-controls="p-ios" aria-selected="false" data-os="ios" hidden>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="2" width="12" height="20" rx="3"/><path d="M11 18h2"/></svg>iPhone</button>
     </div>
 
     <!-- Windows -->
@@ -607,6 +611,27 @@ footer .legal { max-width: 70em; margin: 0; line-height: 1.6; font-size: 13px; }
         <li data-i18n-html="dl.android.2">Si Android pregunta, permití <b>instalar apps de origen desconocido</b> para el navegador.</li>
         <li data-i18n-html="dl.android.3">Para que se actualice solo, agregá <code>github.com/devMathiuX/Surco</code> en <a href="https://obtainium.imranr.dev/">Obtainium</a>.</li>
       </ol>
+    </div>
+
+    <!-- iPhone: la pestaña aparece cuando el último release trae el IPA. -->
+    <div class="panel" role="tabpanel" id="p-ios" aria-labelledby="tab-ios" hidden>
+      <h3>iPhone</h3>
+      <p class="req" data-i18n="dl.ios.req">iOS 17 o más nuevo. Gratis, fuera de la App Store: se instala con SideStore y tu cuenta de Apple.</p>
+      <ol class="howto">
+        <li data-i18n-html="dl.ios.1">Instalá <a href="https://sidestore.io">SideStore</a> siguiendo su guía. Hace falta una computadora solo esa vez.</li>
+        <li data-i18n-html="dl.ios.2">En SideStore, entrá a <b>Fuentes</b>, tocá <b>+</b> y pegá esta dirección:</li>
+      </ol>
+      <div class="cmd url"><pre><code>https://devmathiux.github.io/Surco/sidestore.json</code></pre><button type="button" class="copy" aria-label="Copiar"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg></button></div>
+      <ol class="howto" start="3">
+        <li data-i18n-html="dl.ios.3">Instalá <b>Surco</b> desde esa fuente. SideStore lo renueva solo cada 7 días y te avisa cuando hay una versión nueva.</li>
+      </ol>
+      <div class="or" data-i18n="dl.or">o bajá el archivo</div>
+      <div class="files">
+        <a class="file main" data-asset="ipa" href="https://github.com/devMathiuX/Surco/releases/latest">
+          <span class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m0 0 5-5m-5 5-5-5M5 21h14"/></svg></span>
+          <span class="t"><b data-i18n="dl.ios.ipa">IPA para SideStore, AltStore o Xcode</b><span data-name>Surco-ios.ipa</span></span><span class="sz" data-size></span>
+        </a>
+      </div>
     </div>
 
     <p class="note" style="max-width:820px;margin:22px auto 0" data-i18n-html="dl.tools"><b>Primer arranque:</b> Surco usa dos programas gratuitos, <b>yt-dlp</b> y <b>deno</b>. Si te faltan, la app te ofrece bajarlos de sus páginas oficiales con un botón y después los mantiene al día.</p>
@@ -730,12 +755,19 @@ footer .legal { max-width: 70em; margin: 0; line-height: 1.6; font-size: 13px; }
     "dl.android.1": "Download the APK on your phone and open it.",
     "dl.android.2": "If Android asks, allow your browser to <b>install unknown apps</b>.",
     "dl.android.3": "To get updates automatically, add <code>github.com/devMathiuX/Surco</code> in <a href=\"https://obtainium.imranr.dev/\">Obtainium</a>.",
+    "os.ios": "Get it for iPhone", "os.ios.sub": "iOS 17+ · with SideStore",
+    "dl.ios.req": "iOS 17 or newer. Free, outside the App Store: install it with SideStore and your Apple account.",
+    "dl.ios.1": "Install <a href=\"https://sidestore.io\">SideStore</a> by following its guide. You need a computer only that one time.",
+    "dl.ios.2": "In SideStore, go to <b>Sources</b>, tap <b>+</b> and paste this address:",
+    "dl.ios.3": "Install <b>Surco</b> from that source. SideStore refreshes it every 7 days and tells you when a new version is out.",
+    "dl.ios.ipa": "IPA for SideStore, AltStore or Xcode",
     "copy": "Copy", "copied": "Copied"
   };
   var ES = {
     "os.windows": "Descargar para Windows", "os.mac": "Descargar para macOS", "os.linux": "Descargar para Linux",
     "os.windows.sub": "Instalador · .exe", "os.mac.sub": "Intel y Apple Silicon · .dmg", "os.linux.sub": "Ubuntu, Debian · .deb",
     "os.android": "Descargar para Android", "os.android.sub": "Android 8.0 o más · .apk",
+    "os.ios": "Bajalo para iPhone", "os.ios.sub": "iOS 17 o más · con SideStore",
     "copy": "Copiar", "copied": "Copiado"
   };
   // Guardar el español que viene en el HTML.
@@ -767,21 +799,23 @@ footer .legal { max-width: 70em; margin: 0; line-height: 1.6; font-size: 13px; }
     var p = ((navigator.userAgentData && navigator.userAgentData.platform) || navigator.platform || "").toLowerCase();
     var ua = navigator.userAgent.toLowerCase();
     if (/android/.test(ua)) return "android";
-    if (/iphone|ipad|ipod|mobile/.test(ua)) return null;
+    if (/iphone|ipad|ipod/.test(ua)) return "ios";
+    if (/mobile/.test(ua)) return null;
     if (p.indexOf("win") === 0 || ua.indexOf("windows") >= 0) return "windows";
     if (p.indexOf("mac") === 0 || ua.indexOf("mac os") >= 0) return "mac";
     if (p.indexOf("linux") >= 0 || ua.indexOf("linux") >= 0 || ua.indexOf("x11") >= 0) return "linux";
     return null;
   }
   var os = detectOS();
-  var MAIN_ASSET = { windows: "setup", mac: "dmg", linux: "deb", android: "apk" };
+  var MAIN_ASSET = { windows: "setup", mac: "dmg", linux: "deb", android: "apk", ios: null };
 
   /* ---------- Último release ---------- */
   var MATCH = {
     setup: /windows-x64-setup\.exe$/i, winzip: /windows-x64-portable\.zip$/i,
     dmg: /macos-universal\.dmg$/i, maczip: /macos-universal\.zip$/i,
     deb: /_amd64\.deb$/i, appimage: /\.AppImage$/i, targz: /linux-x86_64\.tar\.gz$/i,
-    apk: /android-arm64\.apk$/i, apkall: /android-universal\.apk$/i
+    apk: /android-arm64\.apk$/i, apkall: /android-universal\.apk$/i,
+    ipa: /-ios\.ipa$/i
   };
   var assets = {};
   function fmtSize(b) { return b ? (b / 1048576).toFixed(1).replace(".", lang === "en" ? "." : ",") + " MB" : ""; }
@@ -805,11 +839,17 @@ footer .legal { max-width: 70em; margin: 0; line-height: 1.6; font-size: 13px; }
       document.getElementById("tab-android").hidden = false;
       if (os === "android") selectTab("android");
     }
+    // La de iPhone solo si trae el IPA.
+    if (assets.ipa) {
+      document.getElementById("tab-ios").hidden = false;
+      if (os === "ios") selectTab("ios");
+    }
     updateMainButton();
   }
   function updateMainButton() {
     var btn = document.getElementById("dl-main");
     if (os === "android" && !assets.apk) { document.getElementById("dl-other").hidden = true; return; }
+    if (os === "ios" && !assets.ipa) { document.getElementById("dl-other").hidden = true; return; }
     if (!os) { document.getElementById("dl-other").hidden = true; return; }
     document.getElementById("dl-main-label").textContent = t("os." + os);
     document.getElementById("dl-main-sub").textContent = t("os." + os + ".sub");
@@ -848,8 +888,8 @@ footer .legal { max-width: 70em; margin: 0; line-height: 1.6; font-size: 13px; }
       if (d) { e.preventDefault(); selectTab(tabs[(i + d + tabs.length) % tabs.length].dataset.os, true); }
     });
   });
-  // Android recién cuando se sabe que el release trae el APK (applyRelease).
-  selectTab(os && os !== "android" ? os : "windows");
+  // Android e iPhone recién cuando se sabe que el release trae el APK o el IPA (applyRelease).
+  selectTab(os && os !== "android" && os !== "ios" ? os : "windows");
 
   /* ---------- Copiar comandos ---------- */
   document.querySelectorAll(".copy").forEach(function (b) {
