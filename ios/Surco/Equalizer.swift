@@ -184,10 +184,10 @@ func makeEqTap() -> MTAudioProcessingTap? {
             state(tap).process(UnsafeMutableAudioBufferListPointer(bufferList), frames: Int(framesOut.pointee))
         }
     )
-    var tap: MTAudioProcessingTap?
+    var tap: Unmanaged<MTAudioProcessingTap>?
     let err = MTAudioProcessingTapCreate(kCFAllocatorDefault, &callbacks,
                                          kMTAudioProcessingTapCreationFlag_PostEffects, &tap)
-    return err == noErr ? tap : nil
+    return err == noErr ? tap?.takeRetainedValue() : nil
 }
 
 /// Pone el ecualizador en una canción (si está prendido).
