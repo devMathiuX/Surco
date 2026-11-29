@@ -33,5 +33,7 @@ shot() {
   echo "Captura: $OUT/$name.png"
 }
 
-shot 01-inicio SIMCTL_CHILD_SURCO_SCREEN=home
-WAIT=12 shot 02-busqueda SIMCTL_CHILD_SURCO_QUERY="soda stereo"
+WAIT=12 shot 01-busqueda SIMCTL_CHILD_SURCO_QUERY="soda stereo"
+WAIT=25 shot 02-reproductor SIMCTL_CHILD_SURCO_SCREEN=player SIMCTL_CHILD_SURCO_QUERY="soda stereo"
+WAIT=20 shot 03-biblioteca SIMCTL_CHILD_SURCO_SCREEN=library \
+  SIMCTL_CHILD_SURCO_IMPORT="https://open.spotify.com/playlist/37i9dQZF1DXcBWIGoYBM5M"

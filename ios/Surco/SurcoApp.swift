@@ -9,6 +9,7 @@ struct SurcoApp: App {
             ContentView()
                 .environment(model)
                 .preferredColorScheme(.dark)
+                .tint(Palette.accent)
         }
     }
 }
