@@ -1,0 +1,129 @@
+import SwiftUI
+
+/// Ajustes: tema, color de acento, radio al terminar y versión.
+struct SettingsView: View {
+    @Environment(AppModel.self) private var model
+    @Environment(\.palette) private var p
+    @Environment(\.dismiss) private var dismiss
+    @State private var custom = Color.blue
+
+    var body: some View {
+        NavigationStack {
+            ZStack {
+                Backdrop().ignoresSafeArea()
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 10) {
+                        group(tr("theme"), tr("theme_subtitle"))
+                        LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible())], spacing: 10) {
+                            ForEach(ThemePalette.all, id: \.id) { theme in
+                                ThemeCard(theme: theme, selected: model.palette.id == theme.id) {
+                                    model.setTheme(theme.id)
+                                }
+                            }
+                        }
+                        .padding(.horizontal, 16)
+
+                        group(tr("accent_color"), tr("accent_hint"))
+                        LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: 6), spacing: 12) {
+                            ForEach(accentSwatches, id: \.self) { hex in
+                                Button { model.setAccent(Color(hex: hex)) } label: {
+                                    Circle().fill(Color(hex: hex))
+                                        .frame(width: 36, height: 36)
+                                        .overlay {
+                                            if model.palette.accent.hexString == Color(hex: hex).hexString {
+                                                Circle().stroke(p.text, lineWidth: 2.5).padding(-4)
+                                            }
+                                        }
+                                }
+                            }
+                            ColorPicker("", selection: $custom, supportsOpacity: false)
+                                .labelsHidden()
+                                .frame(width: 36, height: 36)
+                                .onChange(of: custom) { _, color in
+                                    if color.hexString != model.palette.accent.hexString { model.setAccent(color) }
+                                }
+                        }
+                        .padding(.horizontal, 20)
+
+                        group(tr("more_settings"), nil)
+                        Toggle(isOn: Binding(get: { model.autoplay }, set: { _ in model.toggleAutoplay() })) {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(tr("autoplay")).foregroundStyle(p.text)
+                                Text(tr("autoplay_hint")).font(.footnote).foregroundStyle(p.secondary)
+                            }
+                        }
+                        .tint(p.accent)
+                        .padding(14)
+                        .background(p.card, in: RoundedRectangle(cornerRadius: p.corner, style: .continuous))
+                        .padding(.horizontal, 16)
+
+                        Text(trf("version", model.version()))
+                            .font(.footnote)
+                            .foregroundStyle(p.secondary)
+                            .padding(20)
+                    }
+                    .padding(.bottom, 20)
+                }
+            }
+            .navigationTitle(tr("settings"))
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button(tr("ok")) { dismiss() }
+                }
+            }
+        }
+        .onAppear { custom = model.palette.accent }
+    }
+
+    private func group(_ title: String, _ subtitle: String?) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(title).font(.headline).foregroundStyle(p.text)
+            if let subtitle { Text(subtitle).font(.footnote).foregroundStyle(p.secondary) }
+        }
+        .padding(.horizontal, 20)
+        .padding(.top, 18)
+    }
+}
+
+/// Muestra de un tema: su fondo, una fila y el acento.
+struct ThemeCard: View {
+    let theme: ThemePalette
+    let selected: Bool
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(spacing: 6) {
+                    RoundedRectangle(cornerRadius: theme.radius / 2).fill(theme.accent).frame(width: 22, height: 22)
+                    VStack(alignment: .leading, spacing: 3) {
+                        Capsule().fill(theme.text.opacity(0.85)).frame(width: 54, height: 5)
+                        Capsule().fill(theme.secondary.opacity(0.7)).frame(width: 34, height: 4)
+                    }
+                }
+                RoundedRectangle(cornerRadius: theme.radius).fill(theme.raised).frame(height: 10)
+                HStack {
+                    Text(theme.name).font(.subheadline.weight(.semibold)).foregroundStyle(theme.text)
+                    Spacer()
+                    if selected { Image(systemName: "checkmark.circle.fill").foregroundStyle(theme.accent) }
+                }
+            }
+            .padding(12)
+            .background {
+                ZStack {
+                    theme.background
+                    if let colors = theme.backdrop {
+                        LinearGradient(colors: colors, startPoint: .topLeading, endPoint: .bottomTrailing)
+                    }
+                }
+            }
+            .clipShape(RoundedRectangle(cornerRadius: max(theme.radius, 2) * 1.5, style: .continuous))
+            .overlay {
+                RoundedRectangle(cornerRadius: max(theme.radius, 2) * 1.5, style: .continuous)
+                    .stroke(selected ? theme.accent : theme.border, lineWidth: selected ? 2 : 1)
+            }
+        }
+        .buttonStyle(.plain)
+    }
+}

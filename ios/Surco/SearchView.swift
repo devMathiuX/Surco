@@ -3,70 +3,187 @@ import SwiftUI
 /// Buscador de YouTube: tocar un resultado lo pone a sonar con radio atrás.
 struct SearchView: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.palette) private var p
     @State private var query = ""
     @State private var results: [Video] = []
+    @State private var artists: [Artist] = []
+    @State private var suggestions: [String] = []
+    @State private var filter = 0
     @State private var searching = false
     @State private var error: String?
 
     var body: some View {
         NavigationStack {
-            List {
-                if let error {
-                    Text(error).foregroundStyle(.red).listRowBackground(Palette.panel)
-                }
-                ForEach(results, id: \.id) { video in
-                    Button {
-                        model.player?.play(video: video)
-                    } label: {
-                        SongRow(
-                            video: video.id,
-                            title: video.title,
-                            subtitle: [video.channel, video.durationSecs.map { formatTime(Double($0)) }]
-                                .compactMap { $0 }.joined(separator: " · "),
-                            active: model.player?.current?.video == video.id
-                        )
+            ZStack {
+                Backdrop().ignoresSafeArea()
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 6) {
+                        if !results.isEmpty || !artists.isEmpty {
+                            filters
+                        }
+                        if let error {
+                            Text(error).foregroundStyle(.red).padding(20)
+                        }
+                        if filter != 2, let best = results.first {
+                            SectionTitle(tr("best_result"))
+                            bestCard(best)
+                        }
+                        if filter != 1, !artists.isEmpty {
+                            SectionTitle(tr("filter_artists"))
+                            ForEach(artists.prefix(filter == 2 ? 20 : 3), id: \.id) { artist in
+                                artistRow(artist)
+                            }
+                        }
+                        if filter != 2, results.count > 1 {
+                            SectionTitle(tr("songs_found"))
+                            ForEach(results.dropFirst(), id: \.id) { video in
+                                row(video)
+                            }
+                        }
                     }
-                    .listRowBackground(Palette.background)
+                    .padding(.bottom, 16)
+                }
+                .overlay {
+                    if searching {
+                        ProgressView()
+                    } else if results.isEmpty && artists.isEmpty && error == nil {
+                        ContentUnavailableView(tr("nav_search"), systemImage: "music.magnifyingglass",
+                                               description: Text(tr("search_hint")))
+                    }
                 }
             }
-            .listStyle(.plain)
-            .scrollContentBackground(.hidden)
-            .background(Palette.background)
-            .overlay {
-                if searching {
-                    ProgressView()
-                } else if results.isEmpty && error == nil {
-                    ContentUnavailableView(
-                        "Buscá una canción",
-                        systemImage: "music.magnifyingglass",
-                        description: Text("Canciones y videos de YouTube")
-                    )
+            .navigationTitle(tr("nav_search"))
+            .searchable(text: $query, prompt: tr("search_hint"))
+            .searchSuggestions {
+                ForEach(suggestions, id: \.self) { s in
+                    Label(s, systemImage: "magnifyingglass").searchCompletion(s)
                 }
             }
-            .navigationTitle("Buscar")
-            .searchable(text: $query, prompt: "Canción o artista")
             .onSubmit(of: .search) { Task { await search() } }
+            .task(id: query) { await suggest() }
         }
         .task {
-            if let q = model.env["SURCO_QUERY"], results.isEmpty {
+            if model.env["SURCO_SCREEN"] == "search", let q = model.env["SURCO_QUERY"], results.isEmpty {
                 query = q
                 await search()
-                if model.env["SURCO_SCREEN"] == "player", let first = results.first {
-                    model.player?.play(video: first)
-                }
             }
         }
+    }
+
+    private var filters: some View {
+        HStack(spacing: 8) {
+            ForEach(Array(["filter_all", "filter_songs", "filter_artists"].enumerated()), id: \.offset) { i, key in
+                Button { filter = i } label: {
+                    Text(tr(key))
+                        .font(.subheadline.weight(.medium))
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 7)
+                        .foregroundStyle(filter == i ? p.onAccent : p.text)
+                        .background(filter == i ? p.accent : p.raised,
+                                    in: RoundedRectangle(cornerRadius: p.radius == 0 ? 0 : 16, style: .continuous))
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(.horizontal, 20)
+        .padding(.top, 8)
+    }
+
+    private func bestCard(_ video: Video) -> some View {
+        Button { model.player?.play(video: video) } label: {
+            HStack(spacing: 16) {
+                Cover(video: video.id, size: 96, corner: p.corner)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(video.title).font(.headline).lineLimit(2).foregroundStyle(p.text)
+                    Text(video.channel ?? "").font(.subheadline).foregroundStyle(p.secondary)
+                    Label(tr("play"), systemImage: "play.fill")
+                        .font(.subheadline.weight(.semibold))
+                        .padding(.horizontal, 12).padding(.vertical, 6)
+                        .foregroundStyle(p.onAccent)
+                        .background(p.accent, in: Capsule())
+                        .padding(.top, 4)
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(14)
+            .background(p.card, in: RoundedRectangle(cornerRadius: p.corner, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .padding(.horizontal, 20)
+    }
+
+    private func row(_ video: Video) -> some View {
+        let item = QueueItem(video: video)
+        let current = model.player?.current?.video == video.id
+        return SongRow(
+            video: video.id,
+            title: video.title,
+            subtitle: [video.channel, video.durationSecs.map { formatTime(Double($0)) }]
+                .compactMap { $0 }.joined(separator: " · "),
+            current: current,
+            playing: current && (model.player?.playing ?? false),
+            action: { model.player?.play(video: video) }
+        ) {
+            SongMenu(item: item)
+        }
+        .padding(.horizontal, 20)
+    }
+
+    private func artistRow(_ artist: Artist) -> some View {
+        Button {
+            query = artist.name
+            filter = 1
+            Task { await search() }
+        } label: {
+            HStack(spacing: 12) {
+                Image(systemName: "person.fill")
+                    .foregroundStyle(p.secondary)
+                    .frame(width: 48, height: 48)
+                    .background(p.raised, in: Circle())
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(artist.name).fontWeight(.medium).foregroundStyle(p.text)
+                    Text(artist.followers.map { trf("subscribers", compact($0)) } ?? tr("artist"))
+                        .font(.footnote).foregroundStyle(p.secondary)
+                }
+                Spacer()
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .padding(.horizontal, 20)
     }
 
     private func search() async {
         guard let core = model.core, !query.isEmpty else { return }
         searching = true
         error = nil
+        suggestions = []
         defer { searching = false }
         do {
-            results = try await core.searchVideos(query: query, limit: 25)
+            async let videos = core.searchVideos(query: query, limit: 25)
+            async let found = core.searchArtists(query: query, limit: 10)
+            results = try await videos
+            artists = (try? await found) ?? []
         } catch {
-            self.error = "\(error)"
+            self.error = message(error)
         }
     }
+
+    private func suggest() async {
+        guard let core = model.core, query.count >= 2 else {
+            suggestions = []
+            return
+        }
+        try? await Task.sleep(for: .milliseconds(250))
+        guard !Task.isCancelled else { return }
+        suggestions = (try? await core.suggestions(query: query, lang: Lang.current)) ?? []
+    }
+}
+
+/// 1234567 -> "1,2 M".
+func compact(_ n: UInt64) -> String {
+    let d = Double(n)
+    if d >= 1_000_000 { return String(format: "%.1f M", d / 1_000_000) }
+    if d >= 1_000 { return String(format: "%.0f K", d / 1_000) }
+    return "\(n)"
 }
