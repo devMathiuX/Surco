@@ -38,6 +38,9 @@ targets:
         INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents: YES
         INFOPLIST_KEY_UISupportedInterfaceOrientations: UIInterfaceOrientationPortrait
         OTHER_LDFLAGS: ["-lc++"]
+        # El núcleo de Rust solo se compila para arm64 (simulador en Mac con
+        # Apple Silicon y iPhone).
+        "EXCLUDED_ARCHS[sdk=iphonesimulator*]": x86_64
     info:
       path: Surco/Info.plist
       properties:

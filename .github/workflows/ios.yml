@@ -15,6 +15,12 @@ on:
 env:
   CARGO_TERM_COLOR: always
 
+# bash explícito = -eo pipefail: un xcodebuild que falla corta el paso
+# aunque la salida pase por tail.
+defaults:
+  run:
+    shell: bash
+
 jobs:
   ios:
     runs-on: macos-15
