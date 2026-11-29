@@ -5,6 +5,7 @@
 
 #[macro_use]
 mod i18n;
+mod account;
 mod backdrop;
 mod bar;
 mod covers;
@@ -259,6 +260,8 @@ struct Surco {
     /// Biblioteca, matches, historial y ajustes en SQLite. `None` si no se
     /// pudo abrir (la app funciona igual, sin guardar nada).
     store: Option<Store>,
+    /// Cuenta para sincronizar (opcional).
+    account: account::Account,
     /// Última fuente anotada en el historial.
     recorded: Option<Source>,
     /// Ajustes de la pantalla de ajustes.
@@ -443,6 +446,8 @@ enum Message {
     ClearAudioCache,
     /// Radio de canciones parecidas a la que suena.
     StartRadio,
+    /// Cuenta y sincronización.
+    Account(account::AccountMsg),
     /// Agregar o quitar de favoritas.
     ToggleFavorite(surco_core::Track),
     RadioLoaded(bool, radio::RadioResult),
@@ -586,6 +591,7 @@ impl Surco {
             importing: false,
             notice: None,
             notice_id: 0,
+            account: account::Account::load(),
             resolver,
             resolutions: HashMap::new(),
             active: None,
@@ -666,7 +672,17 @@ impl Surco {
         let deno = state.refresh_deno();
         (
             state,
-            Task::batch([handle, covers, home, updater::check(), ytdlp, deno, resume]),
+            Task::batch([
+                handle,
+                covers,
+                home,
+                updater::check(),
+                ytdlp,
+                deno,
+                resume,
+                // Sincronizar al abrir (si hay cuenta).
+                Task::done(Message::Account(account::AccountMsg::Tick)),
+            ]),
         )
     }
 
@@ -867,6 +883,7 @@ impl Surco {
             }
             Message::SettingsQuery(q) => self.settings_query = q,
             Message::ClearAudioCache => self.clear_audio_cache(),
+            Message::Account(msg) => return self.account_update(msg),
             Message::ToggleFavorite(track) => {
                 self.song_menu = None;
                 self.toggle_favorite(track);
@@ -1223,6 +1240,12 @@ impl Surco {
         // Minimal no anima los esqueletos de carga: quedan quietos.
         if self.is_loading() && !theme::minimal() {
             subs.push(iced::time::every(Duration::from_millis(120)).map(|_| Message::Tick));
+        }
+        if self.account.signed_in() {
+            subs.push(
+                iced::time::every(account::TICK)
+                    .map(|_| Message::Account(account::AccountMsg::Tick)),
+            );
         }
         if self.deb_before.is_some() {
             subs.push(
