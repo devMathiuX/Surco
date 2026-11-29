@@ -72,6 +72,7 @@ private fun Screen.tab(): Screen = when (this) {
     is Screen.Player -> from.tab()
     is Screen.Queue -> from.tab()
     is Screen.Settings -> from.tab()
+    is Screen.Equalizer -> from.tab()
 }
 
 @Composable
@@ -124,6 +125,7 @@ fun SurcoScreen(vm: SurcoViewModel, player: PlayerConnection, initialLink: Strin
                     is Screen.Player -> PlayerScreen(vm, player)
                     is Screen.Queue -> QueueScreen(vm, player)
                     is Screen.Settings -> SettingsScreen(vm)
+                    is Screen.Equalizer -> EqualizerScreen(vm)
                 }
             }
         }
@@ -164,10 +166,10 @@ private fun MiniPlayer(vm: SurcoViewModel, player: PlayerConnection, onOpen: () 
     ) {
         Row(Modifier.padding(start = 10.dp, end = 4.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             Cover(now.artwork, 46.dp, corner = if (p.radius == 0.dp) 0.dp else 8.dp)
-            if (!p.plain) Spacer(Modifier.width(12.dp))
+            if (!p.plain) Spacer(Modifier.width(14.dp))
             Column(Modifier.weight(1f)) {
-                Text(now.title, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, color = p.text)
-                Text(now.artist, color = p.textSecondary, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(now.title, Modifier.slide(), fontWeight = FontWeight.SemiBold, maxLines = 1, color = p.text)
+                Text(now.artist, Modifier.slide(), color = p.textSecondary, style = MaterialTheme.typography.bodySmall, maxLines = 1)
             }
             now.song?.let { song ->
                 IconButton(onClick = { vm.toggleFavorite(song) }) {

@@ -1,5 +1,16 @@
 package io.github.devmathiux.surco.ui
 
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.drag
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -27,6 +38,7 @@ import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.AllInclusive
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Email
+import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Hexagon
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.KeyboardArrowDown
@@ -100,6 +112,11 @@ internal fun SettingsScreen(vm: SurcoViewModel) {
                         uncheckedBorderColor = P.border,
                     ),
                 )
+            }
+        }
+        item {
+            SettingRow(Icons.Filled.GraphicEq, stringResource(R.string.equalizer), stringResource(if (vm.eq.enabled) R.string.on else R.string.off), onClick = { vm.show(Screen.Equalizer(vm.screen)) }) {
+                Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = P.textSecondary)
             }
         }
         item {
@@ -220,23 +237,40 @@ private fun SettingRow(
 
 @Composable
 private fun AccentDialog(onPick: (Color) -> Unit, onClose: () -> Unit) {
+    var custom by remember { mutableStateOf(false) }
+    if (custom) {
+        ColorPickerDialog(P.accent, onPick = onPick, onClose = { custom = false })
+        return
+    }
     AlertDialog(
         onDismissRequest = onClose,
         containerColor = P.panel,
         title = { Text(stringResource(R.string.accent_color), color = P.text) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Accents.chunked(6).forEach { row ->
+                (Accents + listOf(null)).chunked(6).forEach { row ->
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         row.forEach { c ->
-                            Box(
-                                Modifier
-                                    .size(34.dp)
-                                    .clip(CircleShape)
-                                    .background(c)
-                                    .border(if (c == P.accent) 3.dp else 0.dp, P.text, CircleShape)
-                                    .clickable { onPick(c) },
-                            )
+                            if (c == null) {
+                                // Último: abre la paleta para elegir cualquiera.
+                                Box(
+                                    Modifier
+                                        .size(34.dp)
+                                        .clip(CircleShape)
+                                        .background(Brush.sweepGradient(Rainbow))
+                                        .clickable { custom = true },
+                                    contentAlignment = Alignment.Center,
+                                ) { Icon(Icons.Filled.Add, stringResource(R.string.custom_color), tint = Color.White, modifier = Modifier.size(20.dp)) }
+                            } else {
+                                Box(
+                                    Modifier
+                                        .size(34.dp)
+                                        .clip(CircleShape)
+                                        .background(c)
+                                        .border(if (c == P.accent) 3.dp else 0.dp, P.text, CircleShape)
+                                        .clickable { onPick(c) },
+                                )
+                            }
                         }
                     }
                 }
@@ -244,6 +278,84 @@ private fun AccentDialog(onPick: (Color) -> Unit, onClose: () -> Unit) {
             }
         },
         confirmButton = { TextButton(onClick = onClose) { Text(stringResource(R.string.cancel)) } },
+    )
+}
+
+private val Rainbow = listOf(
+    Color(0xFFFF0000), Color(0xFFFFFF00), Color(0xFF00FF00), Color(0xFF00FFFF),
+    Color(0xFF0000FF), Color(0xFFFF00FF), Color(0xFFFF0000),
+)
+
+/**
+ * Paleta: un cuadrado de saturación (horizontal) y brillo (vertical) y una
+ * barra de tono, como el editor de color de la PC.
+ */
+@Composable
+private fun ColorPickerDialog(initial: Color, onPick: (Color) -> Unit, onClose: () -> Unit) {
+    val start = remember {
+        val hsv = FloatArray(3)
+        android.graphics.Color.colorToHSV(initial.toArgb(), hsv)
+        hsv
+    }
+    var hue by remember { mutableFloatStateOf(start[0]) }
+    var sat by remember { mutableFloatStateOf(start[1]) }
+    var value by remember { mutableFloatStateOf(start[2]) }
+    val color = Color.hsv(hue, sat, value)
+    AlertDialog(
+        onDismissRequest = onClose,
+        containerColor = P.panel,
+        title = { Text(stringResource(R.string.custom_color), color = P.text) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                val hueColor = Color.hsv(hue, 1f, 1f)
+                Canvas(
+                    Modifier
+                        .fillMaxWidth()
+                        .height(180.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .pointerInput(Unit) {
+                            awaitEachGesture {
+                                val down = awaitFirstDown()
+                                fun at(o: Offset) {
+                                    sat = (o.x / size.width).coerceIn(0f, 1f)
+                                    value = 1f - (o.y / size.height).coerceIn(0f, 1f)
+                                }
+                                at(down.position)
+                                drag(down.id) { at(it.position) }
+                            }
+                        },
+                ) {
+                    drawRect(Brush.horizontalGradient(listOf(Color.White, hueColor)))
+                    drawRect(Brush.verticalGradient(listOf(Color.Transparent, Color.Black)))
+                    val c = Offset(sat * size.width, (1f - value) * size.height)
+                    drawCircle(Color.White, 10.dp.toPx(), c, style = Stroke(3.dp.toPx()))
+                }
+                Canvas(
+                    Modifier
+                        .fillMaxWidth()
+                        .height(26.dp)
+                        .clip(RoundedCornerShape(13.dp))
+                        .pointerInput(Unit) {
+                            awaitEachGesture {
+                                val down = awaitFirstDown()
+                                hue = (down.position.x / size.width).coerceIn(0f, 1f) * 360f
+                                drag(down.id) { hue = (it.position.x / size.width).coerceIn(0f, 1f) * 360f }
+                            }
+                        },
+                ) {
+                    drawRect(Brush.horizontalGradient(Rainbow))
+                    val x = hue / 360f * size.width
+                    drawCircle(Color.White, size.height / 2 - 2.dp.toPx(), Offset(x.coerceIn(size.height / 2, size.width - size.height / 2), size.height / 2), style = Stroke(3.dp.toPx()))
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.size(36.dp).clip(CircleShape).background(color))
+                    Spacer(Modifier.width(12.dp))
+                    Text("#%06X".format(color.toArgb() and 0xFFFFFF), color = P.text)
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = { onPick(color) }) { Text(stringResource(R.string.save)) } },
+        dismissButton = { TextButton(onClick = onClose) { Text(stringResource(R.string.cancel)) } },
     )
 }
 
