@@ -283,6 +283,44 @@ Hasta la 0.6 Surco aceptaba claves de la Web API (Client Credentials) en Ajustes
 - **Esqueletos** (`skeleton.rs`): bloques que laten con un timer de 120 ms que solo corre mientras algo carga.
 - **Descargas por playlist**: `AudioCache::size_of` y `remove`; el resumen se recalcula al abrir una playlist o los ajustes y después de cada descarga.
 
+## App de Android (`android/`)
+
+Interfaz nativa en Kotlin + Jetpack Compose sobre el mismo núcleo en Rust.
+El crate `crates/mobile` (`surco-mobile`) expone a Kotlin, con UniFFI, la
+biblioteca (SQLite, el mismo esquema que la PC), la importación de Spotify,
+la búsqueda, el resolver y la URL del audio. En el teléfono no hay yt-dlp:
+todo va por InnerTube directo (`surco_provider::innertube`).
+
+- **Reproducción:** Media3 (ExoPlayer) en un `MediaSessionService`
+  (`playback/PlaybackService.kt`): notificación, pantalla bloqueada,
+  Bluetooth, auriculares y foco de audio. Cada elemento de la cola lleva una
+  URI `surco://song?...` o `surco://video?v=...`; un `ResolvingDataSource`
+  le pide al núcleo el video y la URL recién al cargarla. Un 403 pide otra
+  URL y sigue (dos veces como máximo).
+- **Descarga:** `ChunkedDataSource` pide bloques `Range` de 1 MiB (YouTube
+  limita los rangos abiertos) y OkHttp sale por IPv4, igual que el pedido
+  de la URL (la URL queda atada a la IP).
+- **Paquete:** `io.github.devmathiux.surco`, Android 8.0 (API 26) o más.
+  Los APK de prueba son `io.github.devmathiux.surco.debug` ("Surco Debug"),
+  firmados con `android/app/debug.keystore` (pública a propósito) para que
+  cada uno se instale encima del anterior.
+- **Versión:** la del workspace (`Cargo.toml`); `versionCode` = mayor·10000
+  + menor·100 + parche.
+
+Compilar (hace falta el SDK, el NDK y `cargo install cargo-ndk`):
+
+```sh
+rustup target add aarch64-linux-android x86_64-linux-android
+cd android
+./gradlew assembleDebug        # compila el núcleo con cargo-ndk y genera los enlaces
+./gradlew testDebugUnitTest    # tests de JVM (incluye los enlaces contra la .so del host)
+SURCO_LIVE=1 ./gradlew testDebugUnitTest   # además importa y resuelve de verdad
+```
+
+Los enlaces de Kotlin se generan desde la compilación del host
+(`target/debug/libsurco_mobile.so`): la de release va sin símbolos y UniFFI
+no puede leerla. `-PskipRust` saltea los dos pasos de Rust.
+
 ## Estructura
 
 ```
