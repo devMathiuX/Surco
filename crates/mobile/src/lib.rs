@@ -60,15 +60,31 @@ impl From<surco_storage::Error> for SurcoError {
     }
 }
 
+/// El error con sus causas ("error sending request: …: invalid peer
+/// certificate"): reqwest solo muestra la primera, que no dice nada.
+pub(crate) fn chain(e: &dyn std::error::Error) -> String {
+    let mut out = e.to_string();
+    let mut source = e.source();
+    while let Some(s) = source {
+        let text = s.to_string();
+        if !out.contains(&text) {
+            out.push_str(": ");
+            out.push_str(&text);
+        }
+        source = s.source();
+    }
+    out
+}
+
 impl From<surco_provider::Error> for SurcoError {
     fn from(e: surco_provider::Error) -> Self {
-        Self::Network(e.to_string())
+        Self::Network(chain(&e))
     }
 }
 
 impl From<surco_resolver::Error> for SurcoError {
     fn from(e: surco_resolver::Error) -> Self {
-        Self::Network(e.to_string())
+        Self::Network(chain(&e))
     }
 }
 
@@ -76,7 +92,7 @@ impl From<surco_spotify::Error> for SurcoError {
     fn from(e: surco_spotify::Error) -> Self {
         match e {
             surco_spotify::Error::InvalidLink => Self::Invalid(e.to_string()),
-            other => Self::Network(other.to_string()),
+            other => Self::Network(chain(&other)),
         }
     }
 }
@@ -234,7 +250,7 @@ impl Searcher for DirectSearcher {
         Box::pin(async move {
             let found = innertube::search(query, n)
                 .await
-                .map_err(|e| surco_resolver::Error::Search(e.to_string()))?;
+                .map_err(|e| surco_resolver::Error::Search(chain(&e)))?;
             Ok(found
                 .into_iter()
                 .map(|r| Candidate {

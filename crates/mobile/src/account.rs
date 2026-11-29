@@ -39,11 +39,11 @@ impl From<Error> for SurcoError {
         match e {
             Error::SignedOut => Self::SignedOut(e.to_string()),
             Error::Paused => Self::Paused(e.to_string()),
-            Error::Network(_) => Self::Network(e.to_string()),
+            Error::Network(_) => Self::Network(crate::chain(&e)),
             Error::Api {
                 status: 400..=499, ..
             } => Self::Invalid(e.to_string()),
-            e => Self::Network(e.to_string()),
+            e => Self::Network(crate::chain(&e)),
         }
     }
 }

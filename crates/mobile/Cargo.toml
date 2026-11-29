@@ -42,3 +42,9 @@ tokio = { workspace = true, features = ["rt", "macros"] }
 [lints.clippy]
 unwrap_used = "deny"
 expect_used = "warn"
+
+# En Android no hay certificados raíz en las rutas que lee
+# rustls-native-certs: sin esto toda conexión HTTPS falla ("error sending
+# request"). Se suman los de Mozilla (webpki-roots).
+[target.'cfg(target_os = "android")'.dependencies]
+reqwest = { workspace = true, features = ["rustls-tls-webpki-roots"] }
