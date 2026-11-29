@@ -260,6 +260,16 @@ pub struct Stream {
     pub expires_in_secs: u64,
 }
 
+/// Un pedazo del audio (ver [`Core::read_audio`]).
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct AudioChunk {
+    pub data: Vec<u8>,
+    /// Largo total del archivo en bytes.
+    pub total: u64,
+    /// Tipo MIME del contenedor (`audio/mp4`).
+    pub mime: String,
+}
+
 /// Busca con InnerTube directo, sin yt-dlp. A diferencia de la PC, no se
 /// apaga tras varios fallos: en el teléfono no hay a qué volver.
 struct DirectSearcher;
@@ -584,6 +594,66 @@ impl Core {
             urls.insert(video_id, (info.clone(), Instant::now()));
         }
         Ok(to_stream(info, STREAM_URL_TTL))
+    }
+
+    /// Un pedazo del audio de un video (bytes `start..start+length`).
+    ///
+    /// Para iOS: AVPlayer pide el audio por acá (ver ios/Surco/AudioLoader.swift),
+    /// así la descarga sale por IPv4 con el mismo cliente que pidió la URL
+    /// (YouTube la ata a esa IP), con su `User-Agent`, y una URL vencida
+    /// (403) se renueva sola.
+    pub async fn read_audio(
+        &self,
+        video_id: String,
+        start: u64,
+        length: u64,
+    ) -> Result<AudioChunk> {
+        use reqwest::header::{CONTENT_RANGE, RANGE, USER_AGENT};
+        let end = start + length.max(1) - 1;
+        let mut refresh = false;
+        for _ in 0..3 {
+            let stream = self.stream(video_id.clone(), refresh).await?;
+            let mut request = self
+                .stream_http
+                .get(&stream.url)
+                .header(RANGE, format!("bytes={start}-{end}"));
+            if let Some(agent) = &stream.user_agent {
+                request = request.header(USER_AGENT, agent);
+            }
+            let response = request
+                .send()
+                .await
+                .map_err(|e| SurcoError::Network(chain(&e)))?;
+            let status = response.status();
+            if status.as_u16() == 403 || status.as_u16() == 410 {
+                refresh = true;
+                continue;
+            }
+            if !status.is_success() {
+                return Err(SurcoError::Network(format!("YouTube contestó {status}")));
+            }
+            // "Content-Range: bytes 0-1048575/3456789" trae el largo total.
+            let total = response
+                .headers()
+                .get(CONTENT_RANGE)
+                .and_then(|v| v.to_str().ok())
+                .and_then(|v| v.rsplit('/').next())
+                .and_then(|v| v.parse::<u64>().ok())
+                .or_else(|| response.content_length().map(|l| start + l));
+            let data = response
+                .bytes()
+                .await
+                .map_err(|e| SurcoError::Network(chain(&e)))?
+                .to_vec();
+            return Ok(AudioChunk {
+                total: total.unwrap_or(start + data.len() as u64),
+                data,
+                mime: stream.mime,
+            });
+        }
+        Err(SurcoError::Network(
+            "la URL del audio sigue dando 403".into(),
+        ))
     }
 
     /// Anota en el historial que empezó a sonar una canción.

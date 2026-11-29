@@ -1,3 +1,8 @@
 [bindings.kotlin]
 package_name = "io.github.devmathiux.surco.core"
 cdylib_name = "surco_mobile"
+
+[bindings.swift]
+module_name = "SurcoCore"
+ffi_module_name = "SurcoCoreFFI"
+ffi_module_filename = "SurcoCoreFFI"
