@@ -33,6 +33,12 @@ const DB_FILE: &str = "surco.db";
 /// Resultados de búsqueda como máximo.
 const MAX_RESULTS: u32 = 20;
 
+/// Videos que se traen de una playlist de YouTube como máximo (como la PC).
+const YOUTUBE_MAX: usize = 2000;
+
+/// `source` de las playlists de YouTube (el mismo que pone la PC).
+const YOUTUBE_SOURCE: &str = "YouTube";
+
 /// Portadas por playlist (un mosaico de 2×2).
 const COVERS: usize = 4;
 
@@ -336,6 +342,58 @@ impl Core {
         }
     }
 
+    /// Una playlist de YouTube: cada canción queda atada a su video (como
+    /// en la PC, con la misma clave `yt:<video>` y el mismo ID `yt:<lista>`).
+    async fn import_youtube(&self, list: &str) -> Result<ImportResult> {
+        if list.starts_with("RD") {
+            return Err(SurcoError::Invalid(
+                "Los Mix de YouTube cambian solos y no se pueden importar.".into(),
+            ));
+        }
+        let (title, videos) = innertube::playlist_videos(list, YOUTUBE_MAX).await?;
+        if videos.is_empty() {
+            return Err(SurcoError::Invalid(
+                "Esa playlist de YouTube no tiene videos disponibles.".into(),
+            ));
+        }
+        let mut matches = Vec::with_capacity(videos.len());
+        let tracks: Vec<Track> = videos
+            .iter()
+            .map(|v| {
+                let t = surco_provider::track_from(v);
+                let m = Match {
+                    youtube_id: v.id.clone(),
+                    score: 100,
+                    manual: true,
+                    candidates: Vec::new(),
+                };
+                matches.push((cache_key(&t), m));
+                t
+            })
+            .collect();
+        let playlist = Playlist {
+            id: format!("yt:{list}"),
+            name: title,
+            tracks,
+        };
+        {
+            let mut store = self.store()?;
+            for (key, m) in &matches {
+                store.save_match(key, m)?;
+            }
+            store.save_playlist(&playlist, YOUTUBE_SOURCE)?;
+        }
+        self.resolver.seed(matches);
+        let stored = surco_storage::StoredPlaylist {
+            playlist,
+            source: YOUTUBE_SOURCE.to_owned(),
+        };
+        Ok(ImportResult {
+            playlist: self.summary(&stored),
+            warnings: Vec::new(),
+        })
+    }
+
     pub(crate) fn summary(&self, stored: &surco_storage::StoredPlaylist) -> PlaylistSummary {
         let covers = stored
             .playlist
@@ -405,8 +463,12 @@ impl Core {
         Ok(self.detail(stored))
     }
 
-    /// Importa una playlist de Spotify (link, URI o ID) y la guarda.
+    /// Importa una playlist de Spotify (link, URI o ID) o de YouTube /
+    /// YouTube Music (link con `list=`) y la guarda.
     pub async fn import_spotify(&self, link: String) -> Result<ImportResult> {
+        if let Some(list) = surco_provider::youtube_playlist_id(&link) {
+            return self.import_youtube(&list).await;
+        }
         let imported = surco_spotify::Importer::standard(self.http.clone())
             .import_link(&link)
             .await?;
@@ -764,6 +826,23 @@ mod live {
         assert!(list
             .iter()
             .all(|v| v.id != "dQw4w9WgXcQ" && !v.title.contains("Take On Me")));
+        let r = core
+            .import_spotify(
+                "https://music.youtube.com/playlist?list=PLGBuKfnErZlBUh0KAYO3MvJ0bGqVZkhuG&si=x"
+                    .into(),
+            )
+            .await
+            .unwrap();
+        println!(
+            "{} {} {:?}",
+            r.playlist.name, r.playlist.track_count, r.playlist.covers
+        );
+        assert!(r.playlist.track_count > 100);
+        assert_eq!(
+            r.playlist.covers.len(),
+            4,
+            "las canciones ya quedan atadas a su video"
+        );
         let artists = core.search_artists("jr torres".into(), 3).await.unwrap();
         println!("{artists:?}");
         assert!(!artists.is_empty());

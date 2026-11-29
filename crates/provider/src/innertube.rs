@@ -178,6 +178,136 @@ fn mix_items(v: &Value) -> impl Iterator<Item = SearchResult> + '_ {
         })
 }
 
+/// Una playlist de YouTube o YouTube Music por su ID (`list=`): nombre y
+/// videos, hasta `max`. Pide las páginas siguientes (de a ~100) hasta
+/// completar. Los videos privados o borrados no vienen.
+pub async fn playlist_videos(list_id: &str, max: usize) -> Result<(String, Vec<SearchResult>)> {
+    let body = json!({
+        "context": {"client": {"clientName": "WEB", "clientVersion": WEB_VERSION, "hl": "en", "gl": "US"}},
+        "browseId": format!("VL{list_id}"),
+    });
+    let first = post(client(), "browse", body, &[]).await?;
+    let title = text(&first["metadata"]["playlistMetadataRenderer"]["title"])
+        .or_else(|| {
+            first["metadata"]["playlistMetadataRenderer"]["title"]
+                .as_str()
+                .map(str::to_owned)
+        })
+        .or_else(|| {
+            first["header"]["pageHeaderRenderer"]["pageTitle"]
+                .as_str()
+                .map(str::to_owned)
+        })
+        .ok_or_else(|| Error::Parse("no se encontró la playlist (¿es privada?)".into()))?;
+    let mut videos = Vec::new();
+    let mut page = first;
+    for _ in 0..MAX_PAGES {
+        let mut next = None;
+        let before = videos.len();
+        collect_playlist(&page, &mut videos, &mut next);
+        // La última "página" son playlists relacionadas: sin videos, se termina.
+        if videos.len() >= max || videos.len() == before {
+            break;
+        }
+        let Some(token) = next else { break };
+        let body = json!({
+            "context": {"client": {"clientName": "WEB", "clientVersion": WEB_VERSION, "hl": "en", "gl": "US"}},
+            "continuation": token,
+        });
+        page = post(client(), "browse", body, &[]).await?;
+    }
+    videos.truncate(max);
+    let mut seen = std::collections::HashSet::new();
+    videos.retain(|v: &SearchResult| seen.insert(v.id.clone()));
+    Ok((title, videos))
+}
+
+/// Páginas de una playlist como máximo (~100 videos cada una).
+const MAX_PAGES: usize = 60;
+
+/// Junta los videos de una página de playlist (el diseño nuevo,
+/// `lockupViewModel`, o el viejo, `playlistVideoRenderer`) y el token de la
+/// página siguiente.
+fn collect_playlist(v: &Value, out: &mut Vec<SearchResult>, next: &mut Option<String>) {
+    match v {
+        Value::Object(map) => {
+            if let Some(l) = map.get("lockupViewModel") {
+                if let Some(r) = lockup_video(l) {
+                    out.push(r);
+                }
+                return;
+            }
+            if let Some(r) = map.get("playlistVideoRenderer") {
+                if let Some(id) = r["videoId"].as_str().filter(|id| id.len() == 11) {
+                    if let Some(title) = text(&r["title"]) {
+                        out.push(SearchResult {
+                            id: id.to_owned(),
+                            title,
+                            channel: text(&r["shortBylineText"]),
+                            duration: r["lengthSeconds"]
+                                .as_str()
+                                .and_then(|s| s.parse().ok())
+                                .map(Duration::from_secs),
+                            views: None,
+                        });
+                    }
+                }
+                return;
+            }
+            // El primero que aparece es el de la lista de videos.
+            if let Some(token) = map
+                .get("continuationCommand")
+                .and_then(|c| c["token"].as_str())
+                .filter(|_| next.is_none())
+            {
+                *next = Some(token.to_owned());
+            }
+            for child in map.values() {
+                collect_playlist(child, out, next);
+            }
+        }
+        Value::Array(list) => {
+            for child in list {
+                collect_playlist(child, out, next);
+            }
+        }
+        _ => {}
+    }
+}
+
+fn lockup_video(l: &Value) -> Option<SearchResult> {
+    if l["contentType"].as_str() != Some("LOCKUP_CONTENT_TYPE_VIDEO") {
+        return None;
+    }
+    let id = l["contentId"]
+        .as_str()
+        .filter(|id| id.len() == 11)?
+        .to_owned();
+    let meta = &l["metadata"]["lockupMetadataViewModel"];
+    let title = meta["title"]["content"].as_str()?.trim().to_owned();
+    let channel = meta["metadata"]["contentMetadataViewModel"]["metadataRows"][0]["metadataParts"]
+        [0]["text"]["content"]
+        .as_str()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_owned);
+    let duration = l["contentImage"]["thumbnailViewModel"]["overlays"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|o| o["thumbnailBottomOverlayViewModel"]["badges"].as_array())
+        .flatten()
+        .filter_map(|b| b["thumbnailBadgeViewModel"]["text"].as_str())
+        .find_map(parse_length);
+    Some(SearchResult {
+        id,
+        title,
+        channel,
+        duration,
+        views: None,
+    })
+}
+
 /// Los resultados de una respuesta de búsqueda, sin estantes de "otros
 /// también miraron" ni shorts.
 fn items(v: &Value) -> impl Iterator<Item = &Value> {
@@ -492,6 +622,29 @@ mod tests {
     }
 
     #[test]
+    fn parses_playlist_pages() {
+        let v = json!({"contents": {"x": [
+            {"lockupViewModel": {"contentId": "ekr2nIex040", "contentType": "LOCKUP_CONTENT_TYPE_VIDEO",
+             "contentImage": {"thumbnailViewModel": {"overlays": [{"thumbnailBottomOverlayViewModel": {"badges": [
+                 {"thumbnailBadgeViewModel": {"text": "2:54"}}]}}]}},
+             "metadata": {"lockupMetadataViewModel": {"title": {"content": "ROSÉ & Bruno Mars - APT."},
+                 "metadata": {"contentMetadataViewModel": {"metadataRows": [{"metadataParts": [
+                     {"text": {"content": "ROSÉ and Bruno Mars"}}]}]}}}}}},
+            {"lockupViewModel": {"contentId": "PLx", "contentType": "LOCKUP_CONTENT_TYPE_PLAYLIST"}},
+            {"playlistVideoRenderer": {"videoId": "dQw4w9WgXcQ", "title": {"runs": [{"text": "Never"}]}, "lengthSeconds": "214"}},
+            {"continuationItemViewModel": {"continuationCommand": {"innertubeCommand": {"continuationCommand": {"token": "abc"}}}}}
+        ]}});
+        let mut out = Vec::new();
+        let mut next = None;
+        collect_playlist(&v, &mut out, &mut next);
+        assert_eq!(out.len(), 2);
+        assert_eq!(out[0].channel.as_deref(), Some("ROSÉ and Bruno Mars"));
+        assert_eq!(out[0].duration, Some(Duration::from_secs(174)));
+        assert_eq!(out[1].duration, Some(Duration::from_secs(214)));
+        assert_eq!(next.as_deref(), Some("abc"));
+    }
+
+    #[test]
     fn parses_suggestions() {
         let got = parse_suggestions(br#"["caf",["cafe tacvba","cafe con aroma"],[],{}]"#).unwrap();
         assert_eq!(got, ["cafe tacvba", "cafe con aroma"]);
@@ -510,6 +663,16 @@ mod tests {
                 c.map(|v| v.len())
             );
         }
+    }
+
+    #[tokio::test]
+    #[ignore = "usa la red"]
+    async fn real_playlist() {
+        let (title, videos) = playlist_videos("PLGBuKfnErZlBUh0KAYO3MvJ0bGqVZkhuG", 1000)
+            .await
+            .unwrap();
+        println!("{title}: {} videos; {:?}", videos.len(), videos.first());
+        assert!(videos.len() > 100, "no pasó de la primera página");
     }
 
     /// Contra YouTube de verdad: `cargo test -p surco-provider innertube -- --ignored`.
