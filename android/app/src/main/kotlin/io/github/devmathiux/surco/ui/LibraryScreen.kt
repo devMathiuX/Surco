@@ -236,7 +236,7 @@ private fun PlaylistRow(p: PlaylistSummary, onOpen: () -> Unit) {
         PlaylistCover(p, 60.dp)
         Spacer(Modifier.width(16.dp))
         Column(Modifier.weight(1f)) {
-            Text(p.name, Modifier.slide(), fontWeight = FontWeight.SemiBold, fontSize = 17.sp, maxLines = 1, color = P.text)
+            Text(p.name, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.SemiBold, fontSize = 17.sp, maxLines = 1, color = P.text)
             val count = pluralStringResource(R.plurals.songs, p.trackCount.toInt(), p.trackCount.toInt())
             val source = sourceName(p.source)
             Text(listOfNotNull(count, source).joinToString(" • "), color = P.textSecondary, style = MaterialTheme.typography.bodyMedium)

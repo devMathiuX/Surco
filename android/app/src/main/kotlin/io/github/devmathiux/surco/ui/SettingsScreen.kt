@@ -79,7 +79,7 @@ private val ThemeNames = mapOf(
 /** Colores de acento para elegir (además de los de cada tema). */
 private val Accents = listOf(
     0xFF4C7EF3, 0xFF8B7CF6, 0xFFB57BFF, 0xFFE879F9, 0xFFFF5C93, 0xFFFF6B6B,
-    0xFFFF9F43, 0xFFF5C451, 0xFFB4F233, 0xFF1DB954, 0xFF2DD4BF, 0xFF38BDF8,
+    0xFFFF9F43, 0xFFF5C451, 0xFFB4F233, 0xFF1DB954, 0xFF2DD4BF,
 ).map { Color(it) }
 
 @Composable

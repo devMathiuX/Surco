@@ -222,7 +222,7 @@ private fun PlaylistTile(p: PlaylistSummary, onClick: () -> Unit) {
     Column(Modifier.width(140.dp).clickable(onClick = onClick)) {
         PlaylistCover(p, 140.dp)
         Spacer(Modifier.height(10.dp))
-        Text(p.name, Modifier.slide(), fontWeight = FontWeight.SemiBold, maxLines = 1, color = P.text)
+        Text(p.name, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.SemiBold, maxLines = 1, color = P.text)
         Text(pluralStringResource(R.plurals.songs, p.trackCount.toInt(), p.trackCount.toInt()), color = P.textSecondary, style = MaterialTheme.typography.bodySmall)
     }
 }
