@@ -33,6 +33,12 @@ const DB_FILE: &str = "surco.db";
 /// Resultados de búsqueda como máximo.
 const MAX_RESULTS: u32 = 20;
 
+/// Portadas por playlist (un mosaico de 2×2).
+const COVERS: usize = 4;
+
+/// Videos que se piden al Mix como máximo.
+const MAX_MIX: u32 = 50;
+
 /// Errores que ve Kotlin (como excepción con el mensaje).
 #[derive(Debug, thiserror::Error, uniffi::Error)]
 #[uniffi(flat_error)]
@@ -144,6 +150,17 @@ pub struct PlaylistSummary {
     pub track_count: u32,
     /// Cómo se importó (`webplayer`, `embed`, `csv`, `own`…).
     pub source: String,
+    /// Videos de las primeras canciones ya resueltas (hasta 4), para la portada.
+    pub covers: Vec<String>,
+}
+
+/// Un artista (canal de YouTube) en la búsqueda.
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct Artist {
+    pub id: String,
+    pub name: String,
+    /// Suscriptores, si YouTube los informa.
+    pub followers: Option<u64>,
 }
 
 /// Una playlist con sus canciones.
@@ -319,12 +336,20 @@ impl Core {
         }
     }
 
-    fn summary(stored: &surco_storage::StoredPlaylist) -> PlaylistSummary {
+    pub(crate) fn summary(&self, stored: &surco_storage::StoredPlaylist) -> PlaylistSummary {
+        let covers = stored
+            .playlist
+            .tracks
+            .iter()
+            .filter_map(|t| self.resolver.cached(t).map(|m| m.youtube_id))
+            .take(COVERS)
+            .collect();
         PlaylistSummary {
             id: stored.playlist.id.clone(),
             name: stored.playlist.name.clone(),
             track_count: u32::try_from(stored.playlist.tracks.len()).unwrap_or(u32::MAX),
             source: stored.source.clone(),
+            covers,
         }
     }
 }
@@ -365,7 +390,7 @@ impl Core {
             .store()?
             .playlists()?
             .iter()
-            .map(Self::summary)
+            .map(|p| self.summary(p))
             .collect())
     }
 
@@ -392,7 +417,7 @@ impl Core {
         self.store()?
             .save_playlist(&stored.playlist, &stored.source)?;
         Ok(ImportResult {
-            playlist: Self::summary(&stored),
+            playlist: self.summary(&stored),
             warnings: imported.warnings,
         })
     }
@@ -415,6 +440,45 @@ impl Core {
                 duration_secs: r.duration.map(|d| d.as_secs()),
                 views: r.views,
             })
+            .collect())
+    }
+
+    /// Artistas (canales) que coinciden con `query`.
+    pub async fn search_artists(&self, query: String, limit: u32) -> Result<Vec<Artist>> {
+        let n = limit.clamp(1, MAX_RESULTS) as usize;
+        Ok(innertube::search_channels(&query, n)
+            .await?
+            .into_iter()
+            .map(|c| Artist {
+                id: c.id,
+                name: c.title,
+                followers: c.followers,
+            })
+            .collect())
+    }
+
+    /// Canciones parecidas a `video_id` (el Mix de YouTube) para seguir la
+    /// cola: sin el video mismo, sin los de `avoid_ids` y sin otras
+    /// versiones de las canciones de `avoid_titles` (lo que ya está en la
+    /// cola o ya sonó).
+    pub async fn similar(
+        &self,
+        video_id: String,
+        avoid_ids: Vec<String>,
+        avoid_titles: Vec<String>,
+        limit: u32,
+    ) -> Result<Vec<Video>> {
+        let n = limit.clamp(1, MAX_MIX) as usize;
+        let list = innertube::mix(&video_id, MAX_MIX as usize).await?;
+        let mut avoid_titles = avoid_titles;
+        if let Some(seed) = list.iter().find(|r| r.id == video_id) {
+            avoid_titles.push(seed.title.clone());
+        }
+        let mut avoid_ids = avoid_ids;
+        avoid_ids.push(video_id);
+        Ok(similar_videos(list, &avoid_ids, &avoid_titles)
+            .into_iter()
+            .take(n)
             .collect())
     }
 
@@ -497,10 +561,149 @@ fn to_stream(info: StreamInfo, ttl: Duration) -> Stream {
     }
 }
 
+/// Los videos del Mix sin la semilla, sin repetidos y sin otras versiones
+/// de una misma canción ("(Official Video)", "Letra", el artista al revés…).
+fn similar_videos(
+    list: Vec<surco_provider::SearchResult>,
+    avoid_ids: &[String],
+    avoid_titles: &[String],
+) -> Vec<Video> {
+    let mut seen: Vec<Vec<String>> = avoid_titles.iter().map(|t| title_parts(t)).collect();
+    let mut out: Vec<Video> = Vec::new();
+    for r in list {
+        if avoid_ids.contains(&r.id) || out.iter().any(|v| v.id == r.id) {
+            continue;
+        }
+        let parts = title_parts(&r.title);
+        if seen.iter().any(|s| same_song(s, &parts)) {
+            continue;
+        }
+        seen.push(parts);
+        out.push(Video {
+            id: r.id,
+            title: r.title,
+            channel: r.channel,
+            duration_secs: r.duration.map(|d| d.as_secs()),
+            views: r.views,
+        });
+    }
+    out
+}
+
+/// Palabras que no cambian qué canción es.
+const NOISE: [&str; 8] = [
+    "letra",
+    "lyrics",
+    "lyric",
+    "official",
+    "oficial",
+    "video",
+    "audio",
+    "visualizer",
+];
+
+/// Las partes de un título separadas por " - " ("Artista - Canción"), en
+/// minúsculas, sin tildes, sin lo que va entre paréntesis o corchetes, sin
+/// invitados ("ft.") ni palabras como "Letra". La última es la canción.
+pub(crate) fn title_parts(title: &str) -> Vec<String> {
+    let mut depth = 0i32;
+    let mut plain = String::new();
+    for c in title.chars() {
+        match c {
+            '(' | '[' => depth += 1,
+            ')' | ']' => depth = (depth - 1).max(0),
+            _ if depth == 0 => plain.push(c),
+            _ => {}
+        }
+    }
+    plain
+        .to_lowercase()
+        .split(" - ")
+        .map(|part| {
+            let part = [" ft.", " ft ", " feat.", " feat ", ","]
+                .iter()
+                .fold(part, |s, sep| s.split(sep).next().unwrap_or(s));
+            part.chars()
+                .map(|c| match c {
+                    'á' | 'à' | 'ä' => 'a',
+                    'é' | 'è' | 'ë' => 'e',
+                    'í' | 'ì' | 'ï' => 'i',
+                    'ó' | 'ò' | 'ö' => 'o',
+                    'ú' | 'ù' | 'ü' => 'u',
+                    c if c.is_alphanumeric() => c,
+                    _ => ' ',
+                })
+                .collect::<String>()
+                .split_whitespace()
+                .filter(|w| !NOISE.contains(w))
+                .collect::<Vec<_>>()
+                .join(" ")
+        })
+        .filter(|p| !p.is_empty())
+        .collect()
+}
+
+/// Misma canción: el nombre de una aparece como parte de la otra.
+fn same_song(a: &[String], b: &[String]) -> bool {
+    a.last().is_some_and(|x| b.contains(x)) || b.last().is_some_and(|x| a.contains(x))
+}
+
 #[cfg(test)]
 #[allow(clippy::unwrap_used)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn title_parts_ignore_versions() {
+        assert_eq!(
+            title_parts("Jr Torres - Un Suspiro [Official]"),
+            ["jr torres", "un suspiro"]
+        );
+        assert_eq!(title_parts("Un Suspiró"), ["un suspiro"]);
+        assert_eq!(
+            title_parts("Un Suspiro Letra - Jr Torres, Ariel"),
+            ["un suspiro", "jr torres"]
+        );
+        assert_eq!(
+            title_parts("Marca Registrada Ft. Ariel Camacho - La Ruina (Video Oficial)"),
+            ["marca registrada", "la ruina"]
+        );
+        assert!(same_song(
+            &title_parts("Un Suspiro Letra - Jr Torres"),
+            &title_parts("Jr Torres - Un Suspiro")
+        ));
+        assert!(!same_song(
+            &title_parts("Ariel Camacho - La Ruina"),
+            &title_parts("Ariel Camacho - Te Metiste")
+        ));
+    }
+
+    #[test]
+    fn similar_skips_seed_and_other_versions() {
+        let r = |id: &str, title: &str| surco_provider::SearchResult {
+            id: id.into(),
+            title: title.into(),
+            channel: None,
+            duration: None,
+            views: None,
+        };
+        let list = vec![
+            r("aaaaaaaaaaa", "Jr Torres - Un Suspiro [Official]"),
+            r("bbbbbbbbbbb", "Un Suspiró"),
+            r("ccccccccccc", "Ariel Camacho - La Vida Ruina"),
+            r("ccccccccccc", "Ariel Camacho - La Vida Ruina"),
+            r("ddddddddddd", "La Vida Ruina (Letra)"),
+            r("fffffffffff", "Un Suspiro Letra - Jr Torres"),
+            r("eeeeeeeeeee", "Natanael Cano - Mi Bello Ángel"),
+        ];
+        let out = similar_videos(
+            list,
+            &["aaaaaaaaaaa".into()],
+            &["Jr Torres - Un Suspiro [Official]".into()],
+        );
+        let ids: Vec<_> = out.iter().map(|v| v.id.as_str()).collect();
+        assert_eq!(ids, ["ccccccccccc", "eeeeeeeeeee"]);
+    }
 
     fn song() -> Song {
         Song {
@@ -544,6 +747,27 @@ mod tests {
 #[allow(clippy::unwrap_used)]
 mod live {
     use super::*;
+
+    #[tokio::test(flavor = "multi_thread")]
+    #[ignore = "usa la red"]
+    async fn similar_songs() {
+        let dir = std::env::temp_dir().join(format!("surco-mobile-similar-{}", std::process::id()));
+        let core = Core::new(dir.to_string_lossy().into_owned()).unwrap();
+        let list = core
+            .similar("dQw4w9WgXcQ".into(), vec![], vec!["Take On Me".into()], 20)
+            .await
+            .unwrap();
+        for v in &list {
+            println!("{} {} / {:?}", v.id, v.title, v.channel);
+        }
+        assert!(list.len() >= 5);
+        assert!(list
+            .iter()
+            .all(|v| v.id != "dQw4w9WgXcQ" && !v.title.contains("Take On Me")));
+        let artists = core.search_artists("jr torres".into(), 3).await.unwrap();
+        println!("{artists:?}");
+        assert!(!artists.is_empty());
+    }
 
     #[tokio::test(flavor = "multi_thread")]
     #[ignore = "usa la red"]

@@ -23,7 +23,10 @@ import com.google.common.util.concurrent.ListenableFuture
 import io.github.devmathiux.surco.MainActivity
 import io.github.devmathiux.surco.R
 import io.github.devmathiux.surco.core
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
 import okhttp3.Dns
 import okhttp3.OkHttpClient
 import java.io.IOException
@@ -58,6 +61,17 @@ class PlaybackService : MediaSessionService() {
 
     @Volatile
     private var currentId: String? = null
+
+    /** Videos que ya sonaron en esta sesión: la radio no los repite. */
+    private val played = ConcurrentHashMap.newKeySet<String>()
+
+    /** Títulos de lo que ya sonó (para no traer otra versión de lo mismo). */
+    private val playedTitles = java.util.Collections.synchronizedList(mutableListOf<String>())
+
+    /** Video desde el que se pidieron parecidas por última vez. */
+    private var radioSeed: String? = null
+    private var radioJob: kotlinx.coroutines.Job? = null
+    private val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Main)
 
     override fun onCreate() {
         super.onCreate()
@@ -116,6 +130,7 @@ class PlaybackService : MediaSessionService() {
     }
 
     override fun onDestroy() {
+        scope.cancel()
         session?.run {
             player.release()
             release()
@@ -157,6 +172,7 @@ class PlaybackService : MediaSessionService() {
         android.os.Handler(player.applicationLooper).post {
             val index = (0 until player.mediaItemCount).firstOrNull { player.getMediaItemAt(it).mediaId == mediaKey }
                 ?: return@post
+            if (index == player.currentMediaItemIndex) extendQueue()
             val item = player.getMediaItemAt(index)
             if (item.mediaMetadata.artworkUri != null) return@post
             val meta = item.mediaMetadata.buildUpon().setArtworkUri(thumbnail(video)).build()
@@ -171,17 +187,69 @@ class PlaybackService : MediaSessionService() {
             .onFailure { Log.w(TAG, "no se pudo anotar en el historial", it) }
     }
 
+    /** Video de un elemento de la cola, si ya se sabe. */
+    private fun videoOf(item: MediaItem): String? {
+        val playable = (item.localConfiguration?.uri ?: item.requestMetadata.mediaUri)?.let(Playable::parse)
+        return (playable as? Playable.FromVideo)?.id ?: videos[item.mediaId] ?: (playable as? Playable.FromSong)?.video
+    }
+
+    /**
+     * Cola sin fin: cuando quedan pocas por delante, agrega canciones
+     * parecidas a la que suena (el Mix de YouTube), sin repetir lo que ya
+     * está en la cola o ya sonó. Se apaga con el ajuste "autoplay" (el
+     * mismo de la PC) o con repetir prendido.
+     */
+    private fun extendQueue() {
+        val player = session?.player ?: return
+        if (player.repeatMode != Player.REPEAT_MODE_OFF || player.mediaItemCount == 0) return
+        val ahead = player.mediaItemCount - 1 - player.currentMediaItemIndex
+        if (ahead > RADIO_AHEAD || radioJob?.isActive == true) return
+        val current = player.currentMediaItem ?: return
+        val seed = videoOf(current) ?: return
+        if (seed == radioSeed) return
+        val autoplay = runCatching { core.setting("autoplay") }.getOrNull() != "0"
+        if (!autoplay) return
+        radioSeed = seed
+        val items = (0 until player.mediaItemCount).map { player.getMediaItemAt(it) }
+        val ids = (items.mapNotNull(::videoOf) + played).distinct()
+        val titles = (items.mapNotNull { it.mediaMetadata.title?.toString() } + playedTitles.toList()).distinct()
+        radioJob = scope.launch {
+            val found = withContext(kotlinx.coroutines.Dispatchers.IO) {
+                runCatching { core.similar(seed, ids, titles, RADIO_BATCH.toUInt()) }
+                    .onFailure { Log.w(TAG, "no se pudieron traer parecidas a $seed", it) }
+                    .getOrDefault(emptyList())
+            }
+            val p = session?.player ?: return@launch
+            // Si mientras tanto cambió la cola (otra playlist), no se agrega.
+            if (p.currentMediaItem?.let(::videoOf) != seed && p.currentMediaItem?.mediaId != current.mediaId) return@launch
+            val queued = (0 until p.mediaItemCount).mapNotNull { videoOf(p.getMediaItemAt(it)) }.toSet()
+            p.addMediaItems(found.filter { it.id !in queued }.map { videoMediaItem(it.id, it.title, it.channel) })
+        }
+    }
+
     private inner class Listener(private val player: ExoPlayer) : Player.Listener {
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
-            val id = mediaItem?.mediaId
-            currentId = id
-            if (id == null) return
+            currentId = mediaItem?.mediaId
+            if (mediaItem == null) return
+            val id = mediaItem.mediaId
+            // Cola nueva (otra playlist, otra búsqueda): la radio arranca de cero.
+            if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED) radioSeed = null
             // Cada vez que empieza a sonar (también al repetir) cuenta en el historial.
             recorded.remove(id)
             retries.remove(id)
-            val playable = mediaItem?.localConfiguration?.uri?.let(Playable::parse)
+            val playable = mediaItem.localConfiguration?.uri?.let(Playable::parse)
             // Si ya se había cargado de antemano, se anota ahora.
             if (playable != null && videos.containsKey(id)) recordIfCurrent(id, playable)
+            videoOf(mediaItem)?.let(played::add)
+            mediaItem.mediaMetadata.title?.let { playedTitles.add(it.toString()) }
+            extendQueue()
+        }
+
+        override fun onRepeatModeChanged(repeatMode: Int) {
+            if (repeatMode == Player.REPEAT_MODE_OFF) {
+                radioSeed = null
+                extendQueue()
+            }
         }
 
         override fun onPlayerError(error: PlaybackException) {
@@ -233,5 +301,9 @@ class PlaybackService : MediaSessionService() {
     companion object {
         private const val TAG = "Surco"
         private const val MAX_RETRIES = 2
+        /** Con estas o menos por delante se piden parecidas. */
+        private const val RADIO_AHEAD = 1
+        /** Parecidas que se agregan cada vez. */
+        private const val RADIO_BATCH = 15
     }
 }

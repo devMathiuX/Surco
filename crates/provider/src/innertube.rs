@@ -141,6 +141,43 @@ pub async fn search_playlists(query: &str, n: usize) -> Result<Vec<Listing>> {
     search_outcome(r)
 }
 
+/// Videos parecidos a `video`: el "Mix" de YouTube (`list=RD<id>`), con el
+/// video semilla primero. Es lo que arma la radio.
+pub async fn mix(video: &str, n: usize) -> Result<Vec<SearchResult>> {
+    let body = json!({
+        "context": {"client": {"clientName": "WEB", "clientVersion": WEB_VERSION, "hl": "en", "gl": "US"}},
+        "videoId": video,
+        "playlistId": format!("RD{video}"),
+    });
+    let v = post(client(), "next", body, &[]).await?;
+    let list: Vec<_> = mix_items(&v).take(n).collect();
+    if list.is_empty() {
+        return Err(Error::Parse("el Mix no trajo videos".into()));
+    }
+    Ok(list)
+}
+
+fn mix_items(v: &Value) -> impl Iterator<Item = SearchResult> + '_ {
+    v["contents"]["twoColumnWatchNextResults"]["playlist"]["playlist"]["contents"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|i| {
+            let r = i.get("playlistPanelVideoRenderer")?;
+            let id = r["videoId"]
+                .as_str()
+                .filter(|id| id.len() == 11)?
+                .to_owned();
+            Some(SearchResult {
+                id,
+                title: text(&r["title"])?,
+                channel: text(&r["longBylineText"]).or_else(|| text(&r["shortBylineText"])),
+                duration: text(&r["lengthText"]).and_then(|t| parse_length(&t)),
+                views: None,
+            })
+        })
+}
+
 /// Los resultados de una respuesta de búsqueda, sin estantes de "otros
 /// también miraron" ni shorts.
 fn items(v: &Value) -> impl Iterator<Item = &Value> {
@@ -437,6 +474,21 @@ mod tests {
 
         let bot = json!({"playabilityStatus": {"status": "LOGIN_REQUIRED", "reason": "Sign in to confirm you’re not a bot"}});
         assert!(matches!(parse_player(&bot), Err(Error::BotCheck(_))));
+    }
+
+    #[test]
+    fn parses_mix_items() {
+        let v = json!({"contents": {"twoColumnWatchNextResults": {"playlist": {"playlist": {"contents": [
+            {"playlistPanelVideoRenderer": {"videoId": "dQw4w9WgXcQ", "title": {"simpleText": "Never Gonna"},
+             "longBylineText": {"runs": [{"text": "Rick Astley"}]}, "lengthText": {"simpleText": "3:34"}}},
+            {"automixPreviewVideoRenderer": {}},
+            {"playlistPanelVideoRenderer": {"videoId": "djV11Xbc914", "title": {"simpleText": "Take On Me"}}}
+        ]}}}}});
+        let items: Vec<_> = mix_items(&v).collect();
+        assert_eq!(items.len(), 2);
+        assert_eq!(items[0].channel.as_deref(), Some("Rick Astley"));
+        assert_eq!(items[0].duration, Some(Duration::from_secs(214)));
+        assert_eq!(items[1].id, "djV11Xbc914");
     }
 
     #[test]
