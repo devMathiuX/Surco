@@ -12,9 +12,14 @@ struct PlayerView: View {
         ZStack {
             Backdrop().ignoresSafeArea()
             if let item = player.current, !p.plain {
-                Cover(video: item.video, size: 600, corner: 0)
-                    .blur(radius: 60)
-                    .opacity(p.dark ? 0.35 : 0.25)
+                // Portada borrosa de fondo, sin agrandar la pantalla.
+                Color.clear
+                    .overlay {
+                        Cover(video: item.video, size: 600, corner: 0)
+                            .blur(radius: 60)
+                            .opacity(p.dark ? 0.35 : 0.25)
+                    }
+                    .clipped()
                     .ignoresSafeArea()
                     .allowsHitTesting(false)
             }

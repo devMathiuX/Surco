@@ -213,7 +213,7 @@ final class Player {
                 self.start(video: video, item: item)
             } catch {
                 guard !Task.isCancelled else { return }
-                self.error = "\(error)"
+                self.error = message(error)
                 self.loading = false
             }
         }

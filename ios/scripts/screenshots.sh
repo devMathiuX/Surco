@@ -27,7 +27,7 @@ shot() {
   name=$1
   shift
   xcrun simctl terminate "$DEVICE" "$BUNDLE" 2>/dev/null || true
-  env "$@" xcrun simctl launch "$DEVICE" "$BUNDLE"
+  env SIMCTL_CHILD_SURCO_LANG=es "$@" xcrun simctl launch "$DEVICE" "$BUNDLE"
   sleep "${WAIT:-8}"
   xcrun simctl io "$DEVICE" screenshot "$OUT/$name.png"
   echo "Captura: $OUT/$name.png"
