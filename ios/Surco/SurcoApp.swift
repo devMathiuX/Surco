@@ -3,6 +3,7 @@ import SwiftUI
 @main
 struct SurcoApp: App {
     @State private var model = AppModel()
+    @Environment(\.scenePhase) private var phase
     @State private var splash = ProcessInfo.processInfo.environment["SURCO_SCREEN"] == nil
 
     var body: some Scene {
@@ -19,6 +20,9 @@ struct SurcoApp: App {
                 }
             }
             .environment(model)
+            .onChange(of: phase, initial: true) { _, now in
+                if now == .active { model.startSyncLoop() } else { model.stopSyncLoop() }
+            }
         }
     }
 }

@@ -18,6 +18,12 @@ final class AppModel {
     /// Cambia cuando cambia una playlist o las favoritas (para releer).
     private(set) var libraryVersion = 0
     var importing = false
+    // Cuenta y sincronización (el mismo Supabase que la PC y Android).
+    private(set) var accountEmail: String?
+    private(set) var codeSentTo: String?
+    private(set) var accountBusy = false
+    private(set) var syncing = false
+    @ObservationIgnored private var syncLoop: Task<Void, Never>?
     /// Aviso corto abajo de la pantalla.
     var notice: String?
 
@@ -44,6 +50,7 @@ final class AppModel {
         if let theme = env["SURCO_THEME"] { try? core?.setSetting(key: "theme", value: theme) }
         loadSettings()
         reload()
+        accountEmail = core?.accountEmail()
     }
 
     // MARK: Biblioteca
@@ -163,6 +170,95 @@ final class AppModel {
         Eq.set(settings)
         try? core?.setSetting(key: "equalizer", value: settings.format())
         player?.refreshEq()
+    }
+
+    // MARK: Cuenta
+
+    /// Mientras la app está abierta: manda lo que cambió cada 15 s y trae lo
+    /// de la nube cada 5 min (como la PC y Android).
+    func startSyncLoop() {
+        guard syncLoop == nil else { return }
+        syncLoop = Task { [weak self] in
+            var sincePull = 0.0
+            await self?.syncNow()
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(15))
+                sincePull += 15
+                guard let self, self.accountEmail != nil else { continue }
+                if (self.core?.hasPendingChanges() ?? false) || sincePull >= 300 {
+                    sincePull = 0
+                    await self.syncNow()
+                }
+            }
+        }
+    }
+
+    func stopSyncLoop() {
+        syncLoop?.cancel()
+        syncLoop = nil
+    }
+
+    func syncNow() async {
+        guard let core, accountEmail != nil, !syncing else { return }
+        syncing = true
+        defer { syncing = false }
+        do {
+            let r = try await core.syncNow()
+            if !r.changed.isEmpty {
+                if r.changed.contains("settings") { loadSettings() }
+                reload()
+            }
+        } catch SurcoError.SignedOut(let m) {
+            accountEmail = nil
+            notice = m
+        } catch {
+            notice = message(error)
+        }
+    }
+
+    func sendCode(_ email: String) async {
+        guard let core else { return }
+        accountBusy = true
+        defer { accountBusy = false }
+        do {
+            let clean = email.trimmingCharacters(in: .whitespaces)
+            try await core.sendCode(email: clean)
+            codeSentTo = clean
+        } catch {
+            notice = message(error)
+        }
+    }
+
+    func verifyCode(_ code: String) async {
+        guard let core, let email = codeSentTo else { return }
+        accountBusy = true
+        defer { accountBusy = false }
+        do {
+            accountEmail = try await core.verifyCode(email: email, code: code)
+            codeSentTo = nil
+            await syncNow()
+        } catch {
+            notice = message(error)
+        }
+    }
+
+    func changeEmail() { codeSentTo = nil }
+
+    func signOut() async {
+        try? await core?.signOut()
+        accountEmail = nil
+    }
+
+    func deleteAccount() async {
+        guard let core else { return }
+        accountBusy = true
+        defer { accountBusy = false }
+        do {
+            try await core.deleteAccount()
+            accountEmail = nil
+        } catch {
+            notice = message(error)
+        }
     }
 
     func version() -> String { core?.version() ?? "" }

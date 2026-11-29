@@ -73,6 +73,10 @@ struct SettingsView: View {
                         }
                         .padding(.horizontal, 16)
 
+                        group(tr("account"), nil)
+                        AccountSection()
+                            .padding(.horizontal, 16)
+
                         Text(trf("version", model.version()))
                             .font(.footnote)
                             .foregroundStyle(p.secondary)
@@ -143,5 +147,84 @@ struct ThemeCard: View {
             }
         }
         .buttonStyle(.plain)
+    }
+}
+
+/// Entrar con un código por mail, sincronizar, salir o borrar la cuenta.
+struct AccountSection: View {
+    @Environment(AppModel.self) private var model
+    @Environment(\.palette) private var p
+    @State private var email = ""
+    @State private var code = ""
+    @State private var confirmDelete = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            if let signed = model.accountEmail {
+                Text(trf("signed_in_as", signed)).foregroundStyle(p.text)
+                Text(tr(model.syncing ? "syncing" : "synced")).font(.footnote).foregroundStyle(p.secondary)
+                HStack(spacing: 8) {
+                    PillButton(title: tr("sync_now"), icon: "arrow.triangle.2.circlepath") {
+                        Task { await model.syncNow() }
+                    }
+                    .disabled(model.syncing)
+                    Button(tr("sign_out")) { Task { await model.signOut() } }
+                        .foregroundStyle(p.text)
+                        .padding(.horizontal, 16).padding(.vertical, 12)
+                        .overlay(Capsule().stroke(p.border))
+                }
+                Button(tr("delete_account"), role: .destructive) { confirmDelete = true }
+                    .font(.subheadline)
+                    .disabled(model.accountBusy)
+            } else if let sent = model.codeSentTo {
+                Text(trf("code_sent", sent)).foregroundStyle(p.secondary)
+                TextField(tr("code"), text: $code)
+                    .keyboardType(.numberPad)
+                    .textContentType(.oneTimeCode)
+                    .onChange(of: code) { _, v in code = String(v.filter(\.isNumber).prefix(8)) }
+                    .padding(12)
+                    .background(p.raised, in: RoundedRectangle(cornerRadius: p.radius == 0 ? 0 : 10))
+                if model.accountBusy {
+                    ProgressView().frame(maxWidth: .infinity)
+                } else {
+                    PillButton(title: tr("sign_in")) { Task { await model.verifyCode(code) } }
+                        .disabled(code.count < 6)
+                        .opacity(code.count < 6 ? 0.5 : 1)
+                }
+                Button(tr("change_email")) {
+                    code = ""
+                    model.changeEmail()
+                }
+                .foregroundStyle(p.accent)
+            } else {
+                Label(tr("account_intro"), systemImage: "info.circle")
+                    .font(.subheadline)
+                    .foregroundStyle(p.secondary)
+                TextField(tr("email"), text: $email)
+                    .keyboardType(.emailAddress)
+                    .textContentType(.emailAddress)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    .submitLabel(.send)
+                    .onSubmit { Task { await model.sendCode(email) } }
+                    .padding(12)
+                    .background(p.raised, in: RoundedRectangle(cornerRadius: p.radius == 0 ? 0 : 10))
+                if model.accountBusy {
+                    ProgressView().frame(maxWidth: .infinity)
+                } else {
+                    PillButton(title: tr("send_code"), icon: "paperplane.fill") {
+                        Task { await model.sendCode(email) }
+                    }
+                    .disabled(!email.contains("@"))
+                    .opacity(email.contains("@") ? 1 : 0.5)
+                }
+            }
+        }
+        .padding(16)
+        .background(p.card, in: RoundedRectangle(cornerRadius: p.corner, style: .continuous))
+        .confirmationDialog(tr("delete_account_confirm"), isPresented: $confirmDelete, titleVisibility: .visible) {
+            Button(tr("delete_account"), role: .destructive) { Task { await model.deleteAccount() } }
+            Button(tr("cancel"), role: .cancel) {}
+        }
     }
 }
