@@ -965,7 +965,7 @@ dependencies = [
 
 [[package]]
 name = "eval_resolver"
-version = "1.4.0"
+version = "1.5.0"
 dependencies = [
  "anyhow",
  "surco-provider",
@@ -3891,7 +3891,7 @@ checksum = "13c2bddecc57b384dee18652358fb23172facb8a2c51ccc10d74c157bdea3292"
 
 [[package]]
 name = "surco"
-version = "1.4.0"
+version = "1.5.0"
 dependencies = [
  "anyhow",
  "directories",
@@ -3907,6 +3907,7 @@ dependencies = [
  "surco-resolver",
  "surco-spotify",
  "surco-storage",
+ "surco-sync",
  "sys-locale",
  "time",
  "tokio",
@@ -3919,7 +3920,7 @@ dependencies = [
 
 [[package]]
 name = "surco-core"
-version = "1.4.0"
+version = "1.5.0"
 dependencies = [
  "serde",
  "thiserror 2.0.21",
@@ -3927,7 +3928,7 @@ dependencies = [
 
 [[package]]
 name = "surco-player"
-version = "1.4.0"
+version = "1.5.0"
 dependencies = [
  "reqwest",
  "rodio",
@@ -3941,7 +3942,7 @@ dependencies = [
 
 [[package]]
 name = "surco-provider"
-version = "1.4.0"
+version = "1.5.0"
 dependencies = [
  "flate2",
  "reqwest",
@@ -3955,7 +3956,7 @@ dependencies = [
 
 [[package]]
 name = "surco-resolver"
-version = "1.4.0"
+version = "1.5.0"
 dependencies = [
  "serde",
  "strsim",
@@ -3968,7 +3969,7 @@ dependencies = [
 
 [[package]]
 name = "surco-spotify"
-version = "1.4.0"
+version = "1.5.0"
 dependencies = [
  "reqwest",
  "serde",
@@ -3981,13 +3982,28 @@ dependencies = [
 
 [[package]]
 name = "surco-storage"
-version = "1.4.0"
+version = "1.5.0"
 dependencies = [
  "rusqlite",
  "serde_json",
  "surco-core",
  "surco-resolver",
+ "surco-sync",
  "thiserror 2.0.21",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
+name = "surco-sync"
+version = "1.5.0"
+dependencies = [
+ "reqwest",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "time",
+ "tokio",
  "tracing",
 ]
 

@@ -8,6 +8,7 @@ license.workspace = true
 [dependencies]
 surco-core.workspace = true
 surco-resolver.workspace = true
+surco-sync.workspace = true
 rusqlite.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
@@ -15,3 +16,6 @@ tracing.workspace = true
 
 [lints]
 workspace = true
+
+[dev-dependencies]
+tokio = { workspace = true }

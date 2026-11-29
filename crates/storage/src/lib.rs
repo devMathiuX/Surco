@@ -11,6 +11,8 @@
 //! como marca (`deleted = 1`, sin canciones) para que el borrado llegue a los
 //! otros equipos.
 
+mod sync;
+
 use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -19,6 +21,7 @@ use surco_core::{Playlist, Track};
 use surco_resolver::Match;
 
 pub use surco_core as core;
+pub use sync::TABLES as SYNC_TABLES;
 
 /// Errores de este crate.
 #[derive(Debug, thiserror::Error)]

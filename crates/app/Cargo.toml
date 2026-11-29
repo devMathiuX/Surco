@@ -53,6 +53,7 @@ surco-resolver.workspace = true
 surco-provider.workspace = true
 surco-player.workspace = true
 surco-storage.workspace = true
+surco-sync.workspace = true
 anyhow.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true

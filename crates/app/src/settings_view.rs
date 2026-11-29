@@ -23,15 +23,17 @@ pub enum Tab {
     Playback,
     Downloads,
     System,
+    Account,
     About,
 }
 
 impl Tab {
-    const ALL: [Tab; 5] = [
+    const ALL: [Tab; 6] = [
         Tab::Look,
         Tab::Playback,
         Tab::Downloads,
         Tab::System,
+        Tab::Account,
         Tab::About,
     ];
 
@@ -41,6 +43,7 @@ impl Tab {
             Tab::Playback => tr!("Reproducción", "Playback"),
             Tab::Downloads => tr!("Descargas", "Downloads"),
             Tab::System => tr!("Sistema", "System"),
+            Tab::Account => tr!("Cuenta", "Account"),
             Tab::About => tr!("Acerca de", "About"),
         }
     }
@@ -51,6 +54,7 @@ impl Tab {
             Tab::Playback => Kind::Play,
             Tab::Downloads => Kind::Import,
             Tab::System => Kind::Settings,
+            Tab::Account => Kind::Repeat,
             Tab::About => Kind::Queue,
         }
     }
@@ -360,6 +364,15 @@ impl Surco {
             tr!("Herramientas", "Tools"),
             "yt-dlp deno ruta path herramientas tools sistema system",
             self.view_tools_status(),
+        );
+
+        // Cuenta.
+        push(
+            Tab::Account,
+            false,
+            tr!("Cuenta y sincronización", "Account and sync"),
+            "cuenta account sincronizar sync nube cloud mail email celular phone otros equipos devices",
+            self.view_account(),
         );
 
         // Acerca de.

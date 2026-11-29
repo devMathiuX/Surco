@@ -22,6 +22,8 @@ Funciona en **Linux**, **Windows** y **macOS** (Intel y Apple Silicon).
 - **Cambiar el tema**: oscuro, verde, claro, claro rosa, **vidrio** (fondo de colores con paneles translúcidos), **brutal** (bordes duros y acento lima), **brillo** (oscuro con resplandor violeta), **minimal** (colores lisos, sin degradados ni efectos: el más liviano) o uno **personalizado** con tus dos colores.
 - **Ecualizar** el sonido con 10 bandas y ajustes de fábrica (graves, agudos, voces, rock, pop, electrónica, acústica) en Ajustes.
 - **Español o inglés**: elegí el idioma en los ajustes (de entrada usa el de tu computadora).
+- **Favoritas**: el corazón de la barra de abajo (o del menú de una canción) la suma a tu playlist de favoritas.
+- **Cuenta opcional** para tener tus playlists, favoritas, historial y gustos en tus otros equipos. Sin cuenta, todo funciona igual.
 
 Todo lo que importás queda guardado en tu computadora: playlists, videos elegidos, historial y ajustes. La pantalla de **Inicio** te muestra tus playlists y lo último que escuchaste.
 
@@ -173,6 +175,14 @@ Al abrir Surco, la última canción que escuchaste queda cargada en pausa, en el
 - **Buscar dentro de una playlist:** el buscador de arriba de la lista (Ctrl+F te lleva ahí).
 - **Recomendadas:** al final de cada playlist hay canciones parecidas. **Agregar** la suma a la playlist, un clic la escucha, y **Otras** trae más.
 
+### Cuenta y sincronización
+
+En **Ajustes > Cuenta** escribí tu mail y tocá **Mandarme un código**. Te llega un mail: abrí el link en la misma computadora donde está Surco (o, si el mail trae un código, escribilo en Surco) y listo. No hay contraseña.
+
+Con la cuenta abierta, Surco sube solo tus playlists (y las favoritas), los videos que elegiste a mano, el historial y los ajustes de gusto (tema, colores, idioma, ecualizador, reproducción automática). Las cosas propias de cada equipo, como el tamaño de la interfaz o la precarga, no viajan, y el audio nunca se sube. Si cambiás algo en dos equipos a la vez, queda lo último que se cambió.
+
+**Cerrar sesión** deja tus datos en el equipo. **Borrar mis datos de la nube** borra la cuenta y todo lo guardado allá. Lo que está en tu computadora queda igual.
+
 ### Mezclar y repetir
 
 Los botones a los lados de play, en la barra de abajo, cambian el orden:
@@ -277,7 +287,7 @@ Es normal, porque Surco no está firmado con un certificado pago. Ver los pasos 
 | macOS | `~/Library/Application Support/Surco/` |
 | Linux | `~/.local/share/surco/` |
 
-Ahí están la biblioteca (`surco.db`), yt-dlp si lo bajó Surco, y la carpeta `logs` con los registros de los últimos 7 días. Si reportás un problema, adjuntá el log del día.
+Ahí están la biblioteca (`surco.db`), la sesión de la cuenta si entraste (`cuenta.json`), yt-dlp si lo bajó Surco, y la carpeta `logs` con los registros de los últimos 7 días. Si reportás un problema, adjuntá el log del día.
 
 ## Preguntas frecuentes
 
