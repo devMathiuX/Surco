@@ -16,6 +16,7 @@ import io.github.devmathiux.surco.core.Song
 import io.github.devmathiux.surco.playback.PlaybackService
 import io.github.devmathiux.surco.playback.Playable
 import io.github.devmathiux.surco.playback.historySong
+import io.github.devmathiux.surco.playback.videoMediaItem
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -42,6 +43,10 @@ data class NowPlaying(
 /** Un elemento de la cola tal como se muestra. */
 data class QueueEntry(val index: Int, val title: String, val artist: String, val mediaId: String)
 
+/** Fuentes que no son playlists (se muestran traducidas). */
+const val FROM_RADIO = "\u0000radio"
+const val FROM_SEARCH = "\u0000search"
+
 /** Conexión de la interfaz con [PlaybackService]. */
 class PlayerConnection {
     private var controller: MediaController? = null
@@ -56,6 +61,10 @@ class PlayerConnection {
     var duration by mutableLongStateOf(0L)
         private set
     var error by mutableStateOf<String?>(null)
+        private set
+
+    /** De dónde viene lo que suena ("Búsqueda", el nombre de la playlist…). */
+    var source by mutableStateOf<String?>(null)
         private set
 
     suspend fun connect(context: Context, scope: CoroutineScope) {
@@ -118,14 +127,22 @@ class PlayerConnection {
     }
 
     /** Reemplaza la cola y empieza a sonar desde `start`. */
-    fun play(items: List<MediaItem>, start: Int, shuffle: Boolean = false) {
+    fun play(items: List<MediaItem>, start: Int, shuffle: Boolean = false, from: String? = null) {
         val c = controller ?: return
         error = null
+        source = from
         c.shuffleModeEnabled = shuffle
         c.setMediaItems(items, if (shuffle) (items.indices).random() else start, 0L)
         c.prepare()
         c.play()
     }
+
+    /**
+     * Radio: suena `video` y el servicio sigue con canciones parecidas (ver
+     * `PlaybackService.extendQueue`).
+     */
+    fun radio(video: String, title: String, channel: String?, from: String = FROM_RADIO) =
+        play(listOf(videoMediaItem(video, title, channel)), 0, from = from)
 
     /** Agrega al final de la cola, o después de la que suena. */
     fun enqueue(item: MediaItem, next: Boolean) {

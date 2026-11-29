@@ -8,16 +8,21 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import io.github.devmathiux.surco.R
 import io.github.devmathiux.surco.core
+import io.github.devmathiux.surco.core.Artist
 import io.github.devmathiux.surco.core.Home
 import io.github.devmathiux.surco.core.PlaylistDetail
 import io.github.devmathiux.surco.core.PlaylistSummary
 import io.github.devmathiux.surco.core.Song
 import io.github.devmathiux.surco.core.Video
+import androidx.compose.ui.graphics.toArgb
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+
+/** Qué muestra el buscador. */
+enum class SearchFilter { All, Songs, Artists }
 
 /** Pantallas de la app. Las de arriba son las pestañas de abajo. */
 sealed interface Screen {
@@ -57,7 +62,18 @@ class SurcoViewModel(private val app: Application) : AndroidViewModel(app) {
         private set
     var results by mutableStateOf<List<Video>>(emptyList())
         private set
+    var artists by mutableStateOf<List<Artist>>(emptyList())
+        private set
     var searching by mutableStateOf(false)
+        private set
+    var filter by mutableStateOf(SearchFilter.All)
+
+    /** Canciones de favoritas (pestaña Favoritos de la biblioteca). */
+    var favorites by mutableStateOf<PlaylistDetail?>(null)
+        private set
+
+    /** Al terminar la cola sigue con canciones parecidas (ajuste de la PC). */
+    var autoplay by mutableStateOf(true)
         private set
     private var searchJob: Job? = null
 
@@ -233,6 +249,7 @@ class SurcoViewModel(private val app: Application) : AndroidViewModel(app) {
     private fun str(id: Int, vararg args: Any) = app.getString(id, *args)
 
     private fun loadTheme() {
+        autoplay = runCatching { core.setting("autoplay") }.getOrNull() != "0"
         val id = runCatching { core.setting("theme") }.getOrNull()
         val bg = runCatching { core.setting("theme_background") }.getOrNull()
         val accent = runCatching { core.setting("theme_accent") }.getOrNull()
@@ -244,6 +261,25 @@ class SurcoViewModel(private val app: Application) : AndroidViewModel(app) {
         loadTheme()
     }
 
+    /** Color de acento propio: pasa al tema personalizado con el fondo actual. */
+    fun setAccent(accent: androidx.compose.ui.graphics.Color) {
+        val bg = palette.background
+        runCatching {
+            core.setSetting("theme_background", hex(bg))
+            core.setSetting("theme_accent", hex(accent))
+            core.setSetting("theme", "custom")
+        }
+        loadTheme()
+    }
+
+    private fun hex(c: androidx.compose.ui.graphics.Color) =
+        "#%06X".format(c.toArgb() and 0xFFFFFF)
+
+    fun toggleAutoplay() {
+        autoplay = !autoplay
+        runCatching { core.setSetting("autoplay", if (autoplay) "1" else "0") }
+    }
+
     /** Relee la biblioteca y el inicio (después de importar, sincronizar…). */
     fun reload() {
         viewModelScope.launch {
@@ -252,6 +288,11 @@ class SurcoViewModel(private val app: Application) : AndroidViewModel(app) {
             }
             playlists = lists
             home = h
+            favorites = if (lists.any { it.id == FAV_ID }) {
+                withContext(Dispatchers.IO) { runCatching { core.playlist(FAV_ID) }.getOrNull() }
+            } else {
+                null
+            }
             (screen as? Screen.Playlist)?.let { loadPlaylist(it.id) }
         }
     }
@@ -373,6 +414,7 @@ class SurcoViewModel(private val app: Application) : AndroidViewModel(app) {
         searchJob?.cancel()
         if (text.isBlank()) {
             results = emptyList()
+            artists = emptyList()
             suggestions = emptyList()
             searching = false
             return
@@ -384,8 +426,12 @@ class SurcoViewModel(private val app: Application) : AndroidViewModel(app) {
                 suggestions = runCatching { core.suggestions(text, app.resources.configuration.locales[0].language) }
                     .getOrDefault(emptyList()).take(5)
             }
+            val found = launch {
+                artists = runCatching { core.searchArtists(text, 8u) }.getOrDefault(emptyList())
+            }
             try {
                 results = core.searchVideos(text, 20u)
+                found.join()
             } catch (e: Exception) {
                 notice = e.message
             } finally {

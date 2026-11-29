@@ -75,7 +75,7 @@ impl Core {
             .recent_playlists(HOME_PLAYLISTS)?
             .iter()
             .filter_map(|id| all.iter().find(|p| &p.playlist.id == id))
-            .map(Self::summary)
+            .map(|p| self.summary(p))
             .collect();
         let played = store.recent(HISTORY_READ)?;
         drop(store);
@@ -173,7 +173,7 @@ impl Core {
             source: OWN_SOURCE.into(),
         };
         self.save(&stored)?;
-        Ok(Self::summary(&stored))
+        Ok(self.summary(&stored))
     }
 
     /// Agrega una canción al final de una playlist. `false` si ya estaba.
@@ -217,7 +217,7 @@ impl Core {
             .playlists()?
             .iter()
             .filter(|p| p.source == OWN_SOURCE)
-            .map(Self::summary)
+            .map(|p| self.summary(p))
             .collect())
     }
 }

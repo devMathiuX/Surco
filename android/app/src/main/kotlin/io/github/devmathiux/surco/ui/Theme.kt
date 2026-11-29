@@ -1,5 +1,6 @@
 package io.github.devmathiux.surco.ui
 
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
@@ -8,6 +9,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
@@ -33,6 +35,22 @@ data class Palette(
     /** Sin portadas ni degradés (Minimal). */
     val plain: Boolean = false,
 )
+
+/** Esquinas de tarjetas y portadas: más redondeadas que los bordes finos. */
+val Palette.corner: Dp
+    get() = if (radius == 0.dp) 0.dp else minOf(radius * 2, 18.dp)
+
+/** Brillo del color de acento alrededor de botones y portadas (temas oscuros). */
+val Palette.glow: Boolean
+    get() = dark && !plain && id != "brutal"
+
+/** Segundo color de los degradés (la barra de progreso): acento hacia turquesa. */
+val Palette.accent2: Color
+    get() = if (plain) accent else lerp(accent, Color(0xFF5EEAD4), 0.65f)
+
+/** Fondo de tarjetas: un poco más claro que el panel. */
+val Palette.card: Color
+    get() = if (dark) lerp(background, Color.White, 0.045f) else lerp(background, Color.Black, 0.03f)
 
 private fun rgba(r: Float, g: Float, b: Float, a: Float) = Color(r, g, b, a)
 
@@ -125,6 +143,10 @@ fun SurcoTheme(p: Palette, content: @Composable () -> Unit) {
         )
     }
     CompositionLocalProvider(LocalPalette provides p) {
-        MaterialTheme(colorScheme = scheme, content = content)
+        MaterialTheme(colorScheme = scheme) {
+            // Texto e íconos sin color propio toman el del tema (si no, quedan
+            // negros: no hay un Surface de fondo que lo defina).
+            CompositionLocalProvider(LocalContentColor provides p.text, content = content)
+        }
     }
 }
