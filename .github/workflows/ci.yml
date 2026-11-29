@@ -47,9 +47,7 @@ jobs:
         run: cargo install cargo-ndk --locked --version 4.1.2
       - name: APK de prueba
         working-directory: android
-        # El runner trae el SDK (ANDROID_HOME) y el NDK (ANDROID_NDK_LATEST_HOME).
-        env:
-          ANDROID_NDK_HOME: ${{ env.ANDROID_NDK_LATEST_HOME }}
+        # El runner trae el SDK (ANDROID_HOME) y el NDK (ANDROID_NDK_ROOT).
         run: ./gradlew testDebugUnitTest assembleDebug --no-daemon
       - uses: actions/upload-artifact@v4
         with:
