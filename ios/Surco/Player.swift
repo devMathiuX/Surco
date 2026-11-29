@@ -53,6 +53,10 @@ final class Player {
     private(set) var position: Double = 0
     private(set) var duration: Double = 0
     var error: String?
+    /// De dónde viene la cola ("Reproduciendo de: …").
+    private(set) var from = ""
+    private(set) var shuffle = false
+    private(set) var repeatOne = false
 
     var current: QueueItem? { index.flatMap { queue.indices.contains($0) ? queue[$0] : nil } }
 
@@ -87,15 +91,70 @@ final class Player {
 
     // MARK: Cola
 
-    func play(_ items: [QueueItem], at start: Int = 0) {
+    func play(_ items: [QueueItem], at start: Int = 0, from: String = "") {
+        var items = items
+        var start = start
+        if shuffle, items.indices.contains(start) {
+            let first = items.remove(at: start)
+            items = [first] + items.shuffled()
+            start = 0
+        }
         queue = items
+        self.from = from
         radioTask?.cancel()
+        radioTask = nil
         load(start)
     }
 
     /// Un video del buscador: suena y atrás vienen parecidas (radio).
-    func play(video: Video) {
-        play([QueueItem(video: video)])
+    func play(video: Video, from: String = tr("from_search")) {
+        play([QueueItem(video: video)], from: from)
+    }
+
+    /// Radio de una canción: el video y parecidas.
+    func startRadio(video: String, title: String, artist: String?) {
+        let item = QueueItem(video: Video(id: video, title: title, channel: artist, durationSecs: nil, views: nil))
+        play([item], from: tr("from_radio"))
+        extendIfNeeded(seed: video, force: true)
+    }
+
+    /// Agrega a la cola: después de la actual o al final.
+    func enqueue(_ item: QueueItem, next: Bool) {
+        guard let index else {
+            play([item])
+            return
+        }
+        if next {
+            queue.insert(item, at: min(index + 1, queue.count))
+        } else {
+            queue.append(item)
+        }
+    }
+
+    func remove(_ item: QueueItem) {
+        guard let i = queue.firstIndex(of: item), i != index else { return }
+        queue.remove(at: i)
+        if let index, i < index { self.index = index - 1 }
+    }
+
+    func move(from source: IndexSet, to destination: Int) {
+        let currentId = current?.id
+        queue.move(fromOffsets: source, toOffset: destination)
+        index = queue.firstIndex { $0.id == currentId }
+    }
+
+    func toggleShuffle() {
+        shuffle.toggle()
+        guard shuffle, let index else { return }
+        let rest = queue[(index + 1)...].shuffled()
+        queue = Array(queue[...index]) + rest
+    }
+
+    func toggleRepeat() { repeatOne.toggle() }
+
+    /// El ecualizador cambió: si se prendió, se pone en la canción que suena.
+    func refreshEq() {
+        if let item = player.currentItem { Task { await attachEq(to: item) } }
     }
 
     func toggle() {
@@ -159,7 +218,7 @@ final class Player {
                 self.start(video: video, item: item)
             } catch {
                 guard !Task.isCancelled else { return }
-                self.error = "\(error)"
+                self.error = message(error)
                 self.loading = false
             }
         }
@@ -183,11 +242,15 @@ final class Player {
         endObserver = NotificationCenter.default.addObserver(
             forName: AVPlayerItem.didPlayToEndTimeNotification, object: playerItem, queue: .main
         ) { [weak self] _ in
-            MainActor.assumeIsolated { self?.next() }
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                if self.repeatOne { self.seek(to: 0); self.player.play() } else { self.next() }
+            }
         }
         try? AVAudioSession.sharedInstance().setActive(true)
         player.replaceCurrentItem(with: playerItem)
         player.play()
+        Task { await attachEq(to: playerItem) }
         playing = true
         played.insert(video)
         playedTitles.append(item.title)
@@ -197,8 +260,8 @@ final class Player {
     }
 
     /// Radio: con una canción o menos por delante, suma parecidas.
-    private func extendIfNeeded(seed: String) {
-        guard radio, let index, queue.count - index <= 2, radioTask == nil else { return }
+    private func extendIfNeeded(seed: String, force: Bool = false) {
+        guard radio || force, let index, queue.count - index <= 2, radioTask == nil else { return }
         let avoidIds = Array(played) + queue.compactMap(\.video)
         let avoidTitles = playedTitles + queue.map(\.title)
         radioTask = Task { [weak self] in

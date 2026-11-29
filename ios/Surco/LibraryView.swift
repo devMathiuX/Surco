@@ -1,134 +1,172 @@
 import SwiftUI
+import UIKit
 
-/// Playlists importadas o propias, e importar por link.
+/// Biblioteca: importar por link y las playlists (propias, importadas, favoritas).
 struct LibraryView: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.palette) private var p
     @State private var link = ""
+    @State private var tab = 0
     @State private var path = NavigationPath()
+    @State private var naming = false
+    @State private var newName = ""
+    @State private var removing: PlaylistSummary?
 
     var body: some View {
         NavigationStack(path: $path) {
-            List {
-                Section {
-                    HStack {
-                        TextField("Link de Spotify o YouTube", text: $link)
-                            .textInputAutocapitalization(.never)
-                            .autocorrectionDisabled()
-                            .submitLabel(.go)
-                            .onSubmit { Task { await importLink() } }
-                        if model.importing {
-                            ProgressView()
-                        } else {
-                            Button("Importar") { Task { await importLink() } }
-                                .disabled(link.isEmpty)
-                        }
+            ZStack {
+                Backdrop().ignoresSafeArea()
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 10) {
+                        importCard
+                        tabs
+                        list
                     }
-                    if let notice = model.notice {
-                        Text(notice).font(.footnote).foregroundStyle(Palette.secondary)
-                    }
-                } header: {
-                    Text("Importar playlist")
+                    .padding(.bottom, 16)
                 }
-                .listRowBackground(Palette.panel)
-
-                Section("Tus playlists") {
-                    ForEach(model.playlists, id: \.id) { playlist in
-                        NavigationLink(value: playlist.id) {
-                            HStack(spacing: 12) {
-                                Cover(video: playlist.covers.first, size: 52)
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(playlist.name).lineLimit(1).foregroundStyle(Palette.text)
-                                    Text("\(playlist.trackCount) canciones")
-                                        .font(.footnote).foregroundStyle(Palette.secondary)
-                                }
-                            }
-                        }
-                        .swipeActions {
-                            Button("Borrar", role: .destructive) { model.delete(playlist) }
-                        }
-                    }
-                }
-                .listRowBackground(Palette.background)
             }
-            .scrollContentBackground(.hidden)
-            .background(Palette.background)
-            .navigationTitle("Biblioteca")
-            .navigationDestination(for: String.self) { id in
-                PlaylistView(id: id)
+            .navigationTitle(tr("nav_library"))
+            .navigationDestination(for: String.self) { PlaylistView(id: $0) }
+            .alert(tr("new_playlist"), isPresented: $naming) {
+                TextField(tr("playlist_name"), text: $newName)
+                Button(tr("cancel"), role: .cancel) {}
+                Button(tr("create")) {
+                    let name = newName.trimmingCharacters(in: .whitespaces)
+                    if !name.isEmpty, let created = model.createPlaylist(name) { path.append(created.id) }
+                    newName = ""
+                }
+            }
+            .confirmationDialog(
+                removing.map { trf("remove_playlist_confirm", $0.name) } ?? "",
+                isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }),
+                titleVisibility: .visible
+            ) {
+                Button(tr("remove"), role: .destructive) {
+                    if let r = removing { model.delete(r.id) }
+                    removing = nil
+                }
             }
         }
         .task {
-            if let l = model.env["SURCO_IMPORT"], model.playlists.isEmpty {
+            if let l = model.env["SURCO_IMPORT"], model.imported.isEmpty {
                 link = l
-                await importLink()
+                await importLink(open: model.env["SURCO_SCREEN"] == "playlist")
+                tab = 1
             }
         }
     }
 
-    private func importLink() async {
+    private var importCard: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text(tr("import_title")).font(.headline).foregroundStyle(p.text)
+            Text(tr("import_subtitle")).font(.subheadline).foregroundStyle(p.secondary)
+            HStack(spacing: 8) {
+                TextField(tr("import_hint"), text: $link)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    .submitLabel(.go)
+                    .onSubmit { Task { await importLink(open: true) } }
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 10)
+                    .background(p.raised, in: RoundedRectangle(cornerRadius: p.radius == 0 ? 0 : 10))
+                Button(tr("paste")) {
+                    if let s = UIPasteboard.general.string { link = s }
+                }
+                .foregroundStyle(p.accent)
+            }
+            if model.importing {
+                ProgressView().frame(maxWidth: .infinity).padding(.vertical, 6)
+            } else {
+                PillButton(title: tr("import_button"), icon: "arrow.down.circle") {
+                    Task { await importLink(open: true) }
+                }
+                .disabled(link.isEmpty)
+                .opacity(link.isEmpty ? 0.5 : 1)
+            }
+        }
+        .padding(16)
+        .background(p.card, in: RoundedRectangle(cornerRadius: p.corner, style: .continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius: p.corner, style: .continuous)
+                .stroke(p.border, lineWidth: p.id == "brutal" ? 2 : 0.5)
+        }
+        .padding(.horizontal, 20)
+        .padding(.top, 8)
+    }
+
+    private var tabs: some View {
+        Picker("", selection: $tab) {
+            Text(tr("tab_playlists")).tag(0)
+            Text(tr("tab_imported")).tag(1)
+            Text(tr("tab_favorites")).tag(2)
+        }
+        .pickerStyle(.segmented)
+        .padding(.horizontal, 20)
+        .padding(.top, 8)
+    }
+
+    @ViewBuilder
+    private var list: some View {
+        switch tab {
+        case 0:
+            Button { naming = true } label: {
+                HStack(spacing: 12) {
+                    Image(systemName: "plus")
+                        .font(.title2)
+                        .foregroundStyle(p.accent)
+                        .frame(width: 56, height: 56)
+                        .background(p.raised, in: RoundedRectangle(cornerRadius: p.radius == 0 ? 0 : 10))
+                    Text(tr("new_playlist")).fontWeight(.medium).foregroundStyle(p.text)
+                    Spacer()
+                }
+            }
+            .buttonStyle(.plain)
+            .padding(.horizontal, 20)
+            if let fav = model.favorites { playlistRow(fav) }
+            ForEach(model.mine, id: \.id) { playlistRow($0) }
+        case 1:
+            if model.imported.isEmpty {
+                Text(tr("imported_empty")).foregroundStyle(p.secondary).padding(20)
+            }
+            ForEach(model.imported, id: \.id) { playlistRow($0) }
+        default:
+            if let fav = model.favorites, fav.trackCount > 0 {
+                playlistRow(fav)
+            } else {
+                Text(tr("favorites_empty")).foregroundStyle(p.secondary).padding(20)
+            }
+        }
+    }
+
+    private func playlistRow(_ playlist: PlaylistSummary) -> some View {
+        NavigationLink(value: playlist.id) {
+            HStack(spacing: 12) {
+                PlaylistCover(playlist: playlist, size: 56)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(playlist.id == "favoritos" ? tr("favorites") : playlist.name)
+                        .fontWeight(.medium).lineLimit(1).foregroundStyle(p.text)
+                    Text(songsCount(Int(playlist.trackCount))).font(.footnote).foregroundStyle(p.secondary)
+                }
+                Spacer()
+                Image(systemName: "chevron.right").font(.footnote).foregroundStyle(p.secondary)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .contextMenu {
+            if playlist.id != "favoritos" {
+                Button(tr("remove"), systemImage: "trash", role: .destructive) { removing = playlist }
+            }
+        }
+        .padding(.horizontal, 20)
+    }
+
+    private func importLink(open: Bool) async {
         let text = link.trimmingCharacters(in: .whitespacesAndNewlines)
         if let playlist = await model.importPlaylist(text) {
             link = ""
-            path.append(playlist.id)
+            tab = 1
+            if open { path.append(playlist.id) }
         }
-    }
-}
-
-/// Las canciones de una playlist. Tocar una pone a sonar la playlist desde ahí.
-struct PlaylistView: View {
-    @Environment(AppModel.self) private var model
-    let id: String
-    @State private var detail: PlaylistDetail?
-
-    var body: some View {
-        List {
-            if let detail {
-                Button {
-                    play(detail, from: 0)
-                } label: {
-                    Label("Reproducir", systemImage: "play.fill")
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 10)
-                        .foregroundStyle(.white)
-                        .background(Palette.accent, in: Capsule())
-                }
-                .buttonStyle(.plain)
-                .listRowBackground(Palette.background)
-                .listRowSeparator(.hidden)
-
-                ForEach(Array(detail.songs.enumerated()), id: \.offset) { i, song in
-                    Button {
-                        play(detail, from: i)
-                    } label: {
-                        SongRow(
-                            video: detail.videos[safe: i] ?? nil,
-                            title: song.title,
-                            subtitle: song.artists.joined(separator: ", "),
-                            active: model.player?.current?.playlistId == detail.id
-                                && model.player?.current?.title == song.title
-                        )
-                    }
-                    .listRowBackground(Palette.background)
-                }
-            }
-        }
-        .listStyle(.plain)
-        .scrollContentBackground(.hidden)
-        .background(Palette.background)
-        .navigationTitle(detail?.name ?? "")
-        .task { detail = try? model.core?.playlist(id: id) }
-    }
-
-    private func play(_ detail: PlaylistDetail, from start: Int) {
-        let items = detail.songs.enumerated().map { i, song in
-            QueueItem(song: song, video: detail.videos[safe: i] ?? nil, playlistId: detail.id)
-        }
-        model.player?.play(items, at: start)
-    }
-}
-
-extension Array {
-    subscript(safe index: Int) -> Element? {
-        indices.contains(index) ? self[index] : nil
     }
 }

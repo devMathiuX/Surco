@@ -27,13 +27,21 @@ shot() {
   name=$1
   shift
   xcrun simctl terminate "$DEVICE" "$BUNDLE" 2>/dev/null || true
-  env "$@" xcrun simctl launch "$DEVICE" "$BUNDLE"
+  env SIMCTL_CHILD_SURCO_LANG=es "$@" xcrun simctl launch "$DEVICE" "$BUNDLE"
   sleep "${WAIT:-8}"
   xcrun simctl io "$DEVICE" screenshot "$OUT/$name.png"
   echo "Captura: $OUT/$name.png"
 }
 
-WAIT=12 shot 01-busqueda SIMCTL_CHILD_SURCO_QUERY="soda stereo"
-WAIT=25 shot 02-reproductor SIMCTL_CHILD_SURCO_SCREEN=player SIMCTL_CHILD_SURCO_QUERY="soda stereo"
-WAIT=20 shot 03-biblioteca SIMCTL_CHILD_SURCO_SCREEN=library \
+# Primero la biblioteca (importa una playlist), después lo demás usa esos datos.
+WAIT=25 shot 01-playlist SIMCTL_CHILD_SURCO_SCREEN=playlist \
   SIMCTL_CHILD_SURCO_IMPORT="https://open.spotify.com/playlist/37i9dQZF1DXcBWIGoYBM5M"
+WAIT=6 shot 02-biblioteca SIMCTL_CHILD_SURCO_SCREEN=library
+WAIT=14 shot 03-busqueda SIMCTL_CHILD_SURCO_SCREEN=search SIMCTL_CHILD_SURCO_QUERY="soda stereo"
+WAIT=20 shot 04-reproductor SIMCTL_CHILD_SURCO_SCREEN=player SIMCTL_CHILD_SURCO_QUERY="cerati"
+WAIT=8 shot 05-inicio SIMCTL_CHILD_SURCO_SCREEN=home
+WAIT=6 shot 06-ajustes SIMCTL_CHILD_SURCO_SCREEN=settings
+WAIT=6 shot 06b-ecualizador SIMCTL_CHILD_SURCO_SCREEN=settings SIMCTL_CHILD_SURCO_EQ=1
+WAIT=8 shot 07-vidrio SIMCTL_CHILD_SURCO_SCREEN=home SIMCTL_CHILD_SURCO_THEME=glass
+WAIT=20 shot 08-minimal SIMCTL_CHILD_SURCO_SCREEN=player SIMCTL_CHILD_SURCO_QUERY="spinetta" SIMCTL_CHILD_SURCO_THEME=minimal
+WAIT=6 shot 09-brutal-en SIMCTL_CHILD_SURCO_SCREEN=library SIMCTL_CHILD_SURCO_THEME=brutal SIMCTL_CHILD_SURCO_LANG=en

@@ -44,7 +44,9 @@ jobs:
         run: |
           xcodebuild -project Surco.xcodeproj -scheme Surco -configuration Debug \
             -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
-            -derivedDataPath DerivedData CODE_SIGNING_ALLOWED=NO build | tail -n 40
+            -derivedDataPath DerivedData CODE_SIGNING_ALLOWED=NO build > build-sim.log 2>&1 \
+            || { grep -E "error:" -A4 build-sim.log | head -n 120; exit 1; }
+          tail -n 5 build-sim.log
       - name: Capturas en el simulador
         run: ios/scripts/screenshots.sh ios/DerivedData/Build/Products/Debug-iphonesimulator/Surco.app ios/build/screenshots
       - name: IPA sin firmar
@@ -53,7 +55,9 @@ jobs:
           xcodebuild -project Surco.xcodeproj -scheme Surco -configuration Release \
             -sdk iphoneos -destination 'generic/platform=iOS' \
             -derivedDataPath DerivedData CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO \
-            CODE_SIGN_IDENTITY="" build | tail -n 40
+            CODE_SIGN_IDENTITY="" build > build-ipa.log 2>&1 \
+            || { grep -E "error:" -A4 build-ipa.log | head -n 120; exit 1; }
+          tail -n 5 build-ipa.log
           mkdir -p build/ipa/Payload
           cp -R DerivedData/Build/Products/Release-iphoneos/Surco.app build/ipa/Payload/
           (cd build/ipa && zip -qry ../Surco-unsigned.ipa Payload)

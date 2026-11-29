@@ -1,8 +1,9 @@
 import Foundation
 import Observation
+import SwiftUI
 
 /// Estado de la app: el núcleo de Rust (en la carpeta privada de datos),
-/// el reproductor y la biblioteca.
+/// el reproductor, la biblioteca y los ajustes.
 @MainActor
 @Observable
 final class AppModel {
@@ -10,7 +11,20 @@ final class AppModel {
     let player: Player?
     let startupError: String?
     private(set) var playlists: [PlaylistSummary] = []
+    private(set) var home: Home?
+    private(set) var palette = ThemePalette.all[0]
+    private(set) var autoplay = true
+    private(set) var eq = EqSettings()
+    /// Cambia cuando cambia una playlist o las favoritas (para releer).
+    private(set) var libraryVersion = 0
     var importing = false
+    // Cuenta y sincronización (el mismo Supabase que la PC y Android).
+    private(set) var accountEmail: String?
+    private(set) var codeSentTo: String?
+    private(set) var accountBusy = false
+    private(set) var syncing = false
+    @ObservationIgnored private var syncLoop: Task<Void, Never>?
+    /// Aviso corto abajo de la pantalla.
     var notice: String?
 
     /// Para las capturas del CI: qué pantalla abrir y con qué datos.
@@ -30,12 +44,35 @@ final class AppModel {
             player = nil
             startupError = "\(error)"
         }
+        if let lang = env["SURCO_LANG"] ?? setting("language"), lang == "es" || lang == "en" {
+            Lang.current = lang
+        }
+        if let theme = env["SURCO_THEME"] { try? core?.setSetting(key: "theme", value: theme) }
+        loadSettings()
         reload()
+        accountEmail = core?.accountEmail()
     }
+
+    // MARK: Biblioteca
 
     func reload() {
         playlists = (try? core?.playlists()) ?? []
+        home = try? core?.home()
+        libraryVersion += 1
     }
+
+    /// Playlists propias (y favoritas), para "Agregar a…".
+    var ownPlaylists: [PlaylistSummary] { (try? core?.ownPlaylists()) ?? [] }
+
+    var imported: [PlaylistSummary] {
+        playlists.filter { $0.source != "propia" && $0.id != "favoritos" }
+    }
+
+    var mine: [PlaylistSummary] {
+        playlists.filter { $0.source == "propia" && $0.id != "favoritos" }
+    }
+
+    var favorites: PlaylistSummary? { playlists.first { $0.id == "favoritos" } }
 
     /// Importa una playlist de Spotify o de YouTube por su link.
     func importPlaylist(_ link: String) async -> PlaylistSummary? {
@@ -46,15 +83,194 @@ final class AppModel {
             let result = try await core.importSpotify(link: link)
             reload()
             notice = result.warnings.first
+                ?? trf("imported", result.playlist.name, Int(result.playlist.trackCount))
             return result.playlist
         } catch {
-            notice = "\(error)"
+            notice = "\(tr("import_failed")): \(message(error))"
             return nil
         }
     }
 
-    func delete(_ playlist: PlaylistSummary) {
-        try? core?.deletePlaylist(id: playlist.id)
+    func delete(_ id: String) {
+        try? core?.deletePlaylist(id: id)
         reload()
     }
+
+    func createPlaylist(_ name: String) -> PlaylistSummary? {
+        let p = try? core?.createPlaylist(name: name)
+        reload()
+        return p
+    }
+
+    func rename(_ id: String, to name: String) {
+        try? core?.renamePlaylist(id: id, name: name)
+        reload()
+    }
+
+    func isFavorite(_ song: Song) -> Bool {
+        (try? core?.isFavorite(song: song)) ?? false
+    }
+
+    func toggleFavorite(_ song: Song) {
+        _ = try? core?.toggleFavorite(song: song, name: tr("favorites"))
+        reload()
+    }
+
+    func add(_ song: Song, to playlist: PlaylistSummary) {
+        let added = (try? core?.addToPlaylist(id: playlist.id, song: song)) ?? false
+        notice = trf(added ? "added_to" : "already_in", playlist.name)
+        reload()
+    }
+
+    func remove(at index: Int, from id: String) -> PlaylistDetail? {
+        let d = try? core?.removeFromPlaylist(id: id, index: UInt32(index))
+        reload()
+        return d
+    }
+
+    // MARK: Ajustes
+
+    func setting(_ key: String) -> String? {
+        (try? core?.setting(key: key)) ?? nil
+    }
+
+    private func loadSettings() {
+        autoplay = setting("autoplay") != "0"
+        if let saved = EqSettings.parse(setting("equalizer")) {
+            eq = saved
+            Eq.set(saved)
+        }
+        player?.radio = autoplay
+        palette = ThemePalette.named(
+            setting("theme"), background: setting("theme_background"), accent: setting("theme_accent")
+        )
+    }
+
+    func setTheme(_ id: String) {
+        try? core?.setSetting(key: "theme", value: id)
+        loadSettings()
+    }
+
+    /// Color de acento propio: pasa al tema personalizado con el fondo actual.
+    func setAccent(_ color: Color) {
+        try? core?.setSetting(key: "theme_background", value: palette.background.hexString)
+        try? core?.setSetting(key: "theme_accent", value: color.hexString)
+        try? core?.setSetting(key: "theme", value: "custom")
+        loadSettings()
+    }
+
+    func toggleAutoplay() {
+        autoplay.toggle()
+        player?.radio = autoplay
+        try? core?.setSetting(key: "autoplay", value: autoplay ? "1" : "0")
+    }
+
+    func setEq(_ settings: EqSettings) {
+        eq = settings
+        Eq.set(settings)
+        try? core?.setSetting(key: "equalizer", value: settings.format())
+        player?.refreshEq()
+    }
+
+    // MARK: Cuenta
+
+    /// Mientras la app está abierta: manda lo que cambió cada 15 s y trae lo
+    /// de la nube cada 5 min (como la PC y Android).
+    func startSyncLoop() {
+        guard syncLoop == nil else { return }
+        syncLoop = Task { [weak self] in
+            var sincePull = 0.0
+            await self?.syncNow()
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(15))
+                sincePull += 15
+                guard let self, self.accountEmail != nil else { continue }
+                if (self.core?.hasPendingChanges() ?? false) || sincePull >= 300 {
+                    sincePull = 0
+                    await self.syncNow()
+                }
+            }
+        }
+    }
+
+    func stopSyncLoop() {
+        syncLoop?.cancel()
+        syncLoop = nil
+    }
+
+    func syncNow() async {
+        guard let core, accountEmail != nil, !syncing else { return }
+        syncing = true
+        defer { syncing = false }
+        do {
+            let r = try await core.syncNow()
+            if !r.changed.isEmpty {
+                if r.changed.contains("settings") { loadSettings() }
+                reload()
+            }
+        } catch SurcoError.SignedOut(let m) {
+            accountEmail = nil
+            notice = m
+        } catch {
+            notice = message(error)
+        }
+    }
+
+    func sendCode(_ email: String) async {
+        guard let core else { return }
+        accountBusy = true
+        defer { accountBusy = false }
+        do {
+            let clean = email.trimmingCharacters(in: .whitespaces)
+            try await core.sendCode(email: clean)
+            codeSentTo = clean
+        } catch {
+            notice = message(error)
+        }
+    }
+
+    func verifyCode(_ code: String) async {
+        guard let core, let email = codeSentTo else { return }
+        accountBusy = true
+        defer { accountBusy = false }
+        do {
+            accountEmail = try await core.verifyCode(email: email, code: code)
+            codeSentTo = nil
+            await syncNow()
+        } catch {
+            notice = message(error)
+        }
+    }
+
+    func changeEmail() { codeSentTo = nil }
+
+    func signOut() async {
+        try? await core?.signOut()
+        accountEmail = nil
+    }
+
+    func deleteAccount() async {
+        guard let core else { return }
+        accountBusy = true
+        defer { accountBusy = false }
+        do {
+            try await core.deleteAccount()
+            accountEmail = nil
+        } catch {
+            notice = message(error)
+        }
+    }
+
+    func version() -> String { core?.version() ?? "" }
+}
+
+/// El mensaje de un error del núcleo, sin el nombre del tipo.
+func message(_ error: Error) -> String {
+    if let e = error as? SurcoError {
+        switch e {
+        case .Invalid(let m), .Network(let m), .Storage(let m), .SignedOut(let m), .Paused(let m):
+            return m
+        }
+    }
+    return error.localizedDescription
 }

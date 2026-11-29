@@ -42,7 +42,7 @@ final class AudioLoader: NSObject, AVAssetResourceLoaderDelegate {
             } catch is CancellationError {
                 // AVPlayer ya no lo quiere (seek o cambio de canción).
             } catch {
-                Self.lastError = "\(error)"
+                Self.lastError = message(error)
                 request.finishLoading(with: error)
             }
             self?.queue.async { self?.tasks[key] = nil }
