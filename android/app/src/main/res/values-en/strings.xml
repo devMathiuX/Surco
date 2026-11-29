@@ -114,4 +114,17 @@
     <string name="autoplay_hint">When the queue ends, Surco adds songs similar to the last one.</string>
     <string name="accent_color">Accent color</string>
     <string name="accent_hint">Switches to the Custom theme with the current theme\'s background.</string>
+    <string name="equalizer">Equalizer</string>
+    <string name="equalizer_hint">Same equalizer as on the PC: with an account, the setting syncs.</string>
+    <string name="on">On</string>
+    <string name="off">Off</string>
+    <string name="custom_color">Custom color</string>
+    <string name="eq_flat">Flat</string>
+    <string name="eq_bass">Bass</string>
+    <string name="eq_treble">Treble</string>
+    <string name="eq_vocal">Vocal</string>
+    <string name="eq_rock">Rock</string>
+    <string name="eq_pop">Pop</string>
+    <string name="eq_electronic">Electronic</string>
+    <string name="eq_acoustic">Acoustic</string>
 </resources>

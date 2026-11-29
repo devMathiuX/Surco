@@ -9,6 +9,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
@@ -53,6 +54,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -213,12 +216,31 @@ fun Cover(uri: Uri?, size: Dp, modifier: Modifier = Modifier, corner: Dp? = null
     ) {
         Icon(Icons.Filled.MusicNote, null, tint = P.textSecondary, modifier = Modifier.size(size / 2.4f))
         if (uri != null) {
-            AsyncImage(model = uri, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.size(size))
+            AsyncImage(model = uri, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.size(size).then(Thumb))
         }
     }
 }
 
 fun videoCover(id: String?): Uri? = id?.let(::thumbnail)
+
+/**
+ * Las miniaturas de YouTube (hqdefault) son 4:3 con el video 16:9 adentro y
+ * franjas negras arriba y abajo: recortadas en cuadrado hay que acercarlas
+ * para que no se vean las franjas.
+ */
+val Thumb: Modifier = Modifier.graphicsLayer(scaleX = THUMB_ZOOM, scaleY = THUMB_ZOOM)
+private const val THUMB_ZOOM = 1.34f
+
+/**
+ * Texto de una línea que, si no entra, se desliza para mostrarse entero
+ * (como en la PC).
+ */
+fun Modifier.slide(): Modifier = this.basicMarquee(
+    iterations = Int.MAX_VALUE,
+    initialDelayMillis = 1_500,
+    repeatDelayMillis = 2_000,
+    velocity = 30.dp,
+)
 
 /** Portada de una playlist: favoritas con corazón, si no un mosaico de sus canciones. */
 @Composable
@@ -243,7 +265,7 @@ fun PlaylistCover(p: PlaylistSummary, size: Dp) {
             palette.plain || covers.isEmpty() ->
                 Icon(Icons.AutoMirrored.Filled.QueueMusic, null, tint = palette.accent, modifier = Modifier.size(size / 2))
             covers.size < 4 ->
-                AsyncImage(model = thumbnail(covers[0]), contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.size(size))
+                AsyncImage(model = thumbnail(covers[0]), contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.size(size).then(Thumb))
             else -> Column {
                 for (r in 0..1) {
                     Row {
@@ -252,7 +274,7 @@ fun PlaylistCover(p: PlaylistSummary, size: Dp) {
                                 model = thumbnail(covers[r * 2 + c]),
                                 contentDescription = null,
                                 contentScale = ContentScale.Crop,
-                                modifier = Modifier.size(size / 2),
+                                modifier = Modifier.size(size / 2).clipToBounds().then(Thumb),
                             )
                         }
                     }
@@ -314,17 +336,17 @@ fun SongRow(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Cover(cover, 52.dp, corner = if (p.radius == 0.dp) 0.dp else 10.dp)
-        if (!p.plain) Spacer(Modifier.width(14.dp))
+        if (!p.plain) Spacer(Modifier.width(16.dp))
         Column(Modifier.weight(1f)) {
             Text(
                 title,
+                Modifier.slide(),
                 color = if (current) p.accent else p.text,
                 fontWeight = FontWeight.SemiBold,
                 fontSize = 16.sp,
                 maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
             )
-            Text(subtitle, color = p.textSecondary, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(subtitle, Modifier.slide(), color = p.textSecondary, style = MaterialTheme.typography.bodyMedium, maxLines = 1)
         }
         if (current) {
             Equalizer(playing, modifier = Modifier.padding(horizontal = 8.dp))
@@ -442,6 +464,54 @@ fun AccentHalo(modifier: Modifier = Modifier, strength: Float = 0.18f) {
         )
     }
 }
+
+/**
+ * El logo de Surco (un vinilo con la etiqueta del color de acento y la S
+ * de dos semicírculos) girando mientras suena; en pausa queda quieto donde
+ * estaba.
+ */
+@Composable
+fun Vinyl(spinning: Boolean, modifier: Modifier = Modifier) {
+    val p = P
+    val angle = remember { androidx.compose.animation.core.Animatable(0f) }
+    androidx.compose.runtime.LaunchedEffect(spinning) {
+        while (spinning) {
+            val start = angle.value % 360f
+            angle.snapTo(start)
+            angle.animateTo(start + 360f, tween(VINYL_TURN_MS, easing = androidx.compose.animation.core.LinearEasing))
+        }
+    }
+    Canvas(modifier.graphicsLayer { rotationZ = angle.value }) {
+        val r = size.minDimension / 2
+        val c = center
+        drawCircle(Color(0xFF0B0B0B), r, c)
+        drawCircle(Color(0xFF2A2A2A), r, c, style = androidx.compose.ui.graphics.drawscope.Stroke(r * 0.012f))
+        // Surcos.
+        for (k in 0 until 7) {
+            val gr = r * (0.48f + k * 0.07f)
+            drawCircle(Color.White.copy(alpha = if (k % 2 == 0) 0.07f else 0.04f), gr, c, style = androidx.compose.ui.graphics.drawscope.Stroke(r * 0.008f))
+        }
+        // Brillo que gira con el disco (así se nota que da vueltas).
+        drawArc(
+            Color.White.copy(alpha = 0.10f),
+            startAngle = -60f,
+            sweepAngle = 40f,
+            useCenter = true,
+            topLeft = Offset(c.x - r * 0.95f, c.y - r * 0.95f),
+            size = Size(r * 1.9f, r * 1.9f),
+        )
+        // Etiqueta y S.
+        val label = r * 0.36f
+        drawCircle(p.accent, label, c)
+        val s = label * 0.42f
+        val stroke = androidx.compose.ui.graphics.drawscope.Stroke(label * 0.16f, cap = androidx.compose.ui.graphics.StrokeCap.Round)
+        drawArc(p.onAccent, 90f, 180f, false, Offset(c.x - s / 2, c.y - s), Size(s, s), style = stroke)
+        drawArc(p.onAccent, -90f, 180f, false, Offset(c.x - s / 2, c.y), Size(s, s), style = stroke)
+        drawCircle(Color(0xFF0B0B0B), label * 0.08f, c)
+    }
+}
+
+private const val VINYL_TURN_MS = 1_800
 
 fun formatMs(ms: Long): String {
     val s = ms / 1000

@@ -141,9 +141,9 @@ private fun SearchPill(onClick: () -> Unit) {
 private fun greeting(): String {
     val h = LocalTime.now().hour
     return when (h) {
-        in 6..12 -> stringResource(R.string.greeting_morning) + " ☀️"
+        in 6..12 -> stringResource(R.string.greeting_morning)
         in 13..19 -> stringResource(R.string.greeting_afternoon)
-        else -> stringResource(R.string.greeting_night) + " 🌙"
+        else -> stringResource(R.string.greeting_night)
     }
 }
 
@@ -196,7 +196,7 @@ private fun MixTile(seed: PlayedSong, player: PlayerConnection) {
             .clickable { player.radio(video, seed.song.title, seed.song.artists.firstOrNull()) },
     ) {
         if (!p.plain) {
-            AsyncImage(model = thumbnail(video), contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+            AsyncImage(model = thumbnail(video), contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize().then(Thumb))
             Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.75f)))))
         }
         Box(
@@ -221,8 +221,8 @@ private fun MixTile(seed: PlayedSong, player: PlayerConnection) {
 private fun PlaylistTile(p: PlaylistSummary, onClick: () -> Unit) {
     Column(Modifier.width(140.dp).clickable(onClick = onClick)) {
         PlaylistCover(p, 140.dp)
-        Spacer(Modifier.height(8.dp))
-        Text(p.name, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, color = P.text)
+        Spacer(Modifier.height(10.dp))
+        Text(p.name, Modifier.slide(), fontWeight = FontWeight.SemiBold, maxLines = 1, color = P.text)
         Text(pluralStringResource(R.plurals.songs, p.trackCount.toInt(), p.trackCount.toInt()), color = P.textSecondary, style = MaterialTheme.typography.bodySmall)
     }
 }

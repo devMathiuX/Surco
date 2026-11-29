@@ -1,6 +1,5 @@
 package io.github.devmathiux.surco.ui
 
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -43,11 +42,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -89,7 +85,6 @@ internal fun LibraryScreen(vm: SurcoViewModel, player: PlayerConnection, initial
         }
         when (current) {
             LibraryTab.Playlists -> {
-                item { ImportCard(vm, initialLink) }
                 item { SectionTitle(stringResource(R.string.your_playlists)) }
                 item {
                     OutlinePill(
@@ -103,6 +98,7 @@ internal fun LibraryScreen(vm: SurcoViewModel, player: PlayerConnection, initial
                     item { Text(stringResource(R.string.library_empty), Modifier.padding(20.dp), color = P.textSecondary) }
                 }
                 items(lists, key = { it.id }) { p -> PlaylistRow(p) { vm.show(Screen.Playlist(p.id, Screen.Library)) } }
+                item { ImportCard(vm, initialLink) }
                 item { SectionTitle(stringResource(R.string.tip_title)) }
                 item { Tip(stringResource(R.string.tip_text)) }
             }
@@ -188,20 +184,13 @@ private fun ImportCard(vm: SurcoViewModel, initialLink: String?) {
     val p = P
     Column(
         Modifier
-            .padding(start = 20.dp, end = 20.dp, top = 18.dp)
+            .padding(start = 20.dp, end = 20.dp, top = 20.dp)
             .fillMaxWidth()
             .card(p)
             .padding(18.dp),
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text(stringResource(R.string.import_title), color = p.text, fontWeight = FontWeight.SemiBold, fontSize = 18.sp)
-                Text(stringResource(R.string.import_subtitle), color = p.textSecondary, style = MaterialTheme.typography.bodyMedium)
-            }
-            SpotifyMark()
-            Spacer(Modifier.width(8.dp))
-            YouTubeMark()
-        }
+        Text(stringResource(R.string.import_title), color = p.text, fontWeight = FontWeight.SemiBold, fontSize = 18.sp)
+        Text(stringResource(R.string.import_subtitle), color = p.textSecondary, style = MaterialTheme.typography.bodyMedium)
         Spacer(Modifier.height(14.dp))
         val shape = RoundedCornerShape(if (p.radius == 0.dp) 0.dp else 10.dp)
         Row(
@@ -235,44 +224,6 @@ private fun ImportCard(vm: SurcoViewModel, initialLink: String?) {
     }
 }
 
-/** El círculo verde con las tres ondas, dibujado (sin el logo de la marca). */
-@Composable
-private fun SpotifyMark() {
-    Canvas(Modifier.size(30.dp)) {
-        drawCircle(Color(0xFF1DB954))
-        val w = size.width
-        for ((i, k) in listOf(0.30f, 0.47f, 0.63f).withIndex()) {
-            val half = w * (0.27f - i * 0.04f)
-            drawArc(
-                Color.Black,
-                startAngle = 200f,
-                sweepAngle = 140f,
-                useCenter = false,
-                topLeft = Offset(w / 2 - half, w * k - half * 0.35f),
-                size = androidx.compose.ui.geometry.Size(half * 2, half * 1.2f),
-                style = Stroke(width = w * (0.085f - i * 0.012f), cap = StrokeCap.Round),
-            )
-        }
-    }
-}
-
-/** Rectángulo rojo redondeado con el triángulo blanco. */
-@Composable
-private fun YouTubeMark() {
-    Canvas(Modifier.size(width = 32.dp, height = 24.dp)) {
-        drawRoundRect(Color(0xFFFF0000), cornerRadius = androidx.compose.ui.geometry.CornerRadius(size.height * 0.28f))
-        val w = size.width
-        val h = size.height
-        val path = androidx.compose.ui.graphics.Path().apply {
-            moveTo(w * 0.40f, h * 0.30f)
-            lineTo(w * 0.66f, h * 0.50f)
-            lineTo(w * 0.40f, h * 0.70f)
-            close()
-        }
-        drawPath(path, Color.White)
-    }
-}
-
 @Composable
 private fun PlaylistRow(p: PlaylistSummary, onOpen: () -> Unit) {
     Row(
@@ -285,7 +236,7 @@ private fun PlaylistRow(p: PlaylistSummary, onOpen: () -> Unit) {
         PlaylistCover(p, 60.dp)
         Spacer(Modifier.width(16.dp))
         Column(Modifier.weight(1f)) {
-            Text(p.name, fontWeight = FontWeight.SemiBold, fontSize = 17.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, color = P.text)
+            Text(p.name, Modifier.slide(), fontWeight = FontWeight.SemiBold, fontSize = 17.sp, maxLines = 1, color = P.text)
             val count = pluralStringResource(R.plurals.songs, p.trackCount.toInt(), p.trackCount.toInt())
             val source = sourceName(p.source)
             Text(listOfNotNull(count, source).joinToString(" • "), color = P.textSecondary, style = MaterialTheme.typography.bodyMedium)

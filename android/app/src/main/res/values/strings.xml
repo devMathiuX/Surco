@@ -114,4 +114,17 @@
     <string name="autoplay_hint">Cuando se termina la cola, Surco agrega parecidas a la última.</string>
     <string name="accent_color">Color de acento</string>
     <string name="accent_hint">Pasa al tema Personalizado con el fondo del tema actual.</string>
+    <string name="equalizer">Ecualizador</string>
+    <string name="equalizer_hint">Es el mismo ecualizador de la PC: si tenés cuenta, el ajuste se sincroniza.</string>
+    <string name="on">Prendido</string>
+    <string name="off">Apagado</string>
+    <string name="custom_color">Color personalizado</string>
+    <string name="eq_flat">Plano</string>
+    <string name="eq_bass">Graves</string>
+    <string name="eq_treble">Agudos</string>
+    <string name="eq_vocal">Voces</string>
+    <string name="eq_rock">Rock</string>
+    <string name="eq_pop">Pop</string>
+    <string name="eq_electronic">Electrónica</string>
+    <string name="eq_acoustic">Acústica</string>
 </resources>

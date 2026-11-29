@@ -21,6 +21,7 @@ import androidx.compose.material.icons.automirrored.filled.QueueMusic
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
+import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Repeat
 import androidx.compose.material.icons.filled.RepeatOne
@@ -80,14 +81,20 @@ internal fun PlayerScreen(vm: SurcoViewModel, player: PlayerConnection) {
                         )
                     }
                 }
+                IconButton(onClick = { vm.show(Screen.Equalizer(vm.screen)) }) {
+                    Icon(Icons.Filled.GraphicEq, stringResource(R.string.equalizer), tint = if (vm.eq.enabled) p.accent else p.text)
+                }
                 IconButton(onClick = { vm.show(Screen.Queue((vm.screen as Screen.Player).from)) }) {
                     Icon(Icons.AutoMirrored.Filled.QueueMusic, stringResource(R.string.queue), tint = p.text)
                 }
             }
             Spacer(Modifier.weight(0.4f))
-            if (!p.plain) {
-                BoxWithConstraints(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                    val side = minOf(maxWidth, 340.dp)
+            BoxWithConstraints(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                val side = minOf(maxWidth, 340.dp)
+                if (p.plain) {
+                    // Minimal no tiene portadas: el vinilo gira mientras suena.
+                    Vinyl(now.playing, Modifier.size(side * 0.85f))
+                } else {
                     val shape = RoundedCornerShape(if (p.radius == 0.dp) 0.dp else 20.dp)
                     Box(Modifier.size(side).glow(p, shape, 36.dp)) {
                         Cover(now.artwork, side, corner = if (p.radius == 0.dp) 0.dp else 20.dp)
@@ -95,10 +102,12 @@ internal fun PlayerScreen(vm: SurcoViewModel, player: PlayerConnection) {
                 }
             }
             Spacer(Modifier.weight(0.4f))
+            Spacer(Modifier.height(28.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text(now.title, fontSize = 24.sp, fontWeight = FontWeight.Bold, color = p.text, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    Text(now.artist, color = p.accent, fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(now.title, Modifier.slide(), fontSize = 24.sp, fontWeight = FontWeight.Bold, color = p.text, maxLines = 1)
+                    Spacer(Modifier.height(4.dp))
+                    Text(now.artist, Modifier.slide(), color = p.accent, fontSize = 16.sp, maxLines = 1)
                 }
                 now.song?.let { song ->
                     IconButton(onClick = { vm.toggleFavorite(song) }) {

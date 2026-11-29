@@ -33,6 +33,7 @@ sealed interface Screen {
     data class Player(val from: Screen) : Screen
     data class Queue(val from: Screen) : Screen
     data class Settings(val from: Screen) : Screen
+    data class Equalizer(val from: Screen) : Screen
 }
 
 class SurcoViewModel(private val app: Application) : AndroidViewModel(app) {
@@ -70,6 +71,10 @@ class SurcoViewModel(private val app: Application) : AndroidViewModel(app) {
 
     /** Canciones de favoritas (pestaña Favoritos de la biblioteca). */
     var favorites by mutableStateOf<PlaylistDetail?>(null)
+        private set
+
+    /** Ecualizador (el mismo ajuste que la PC). */
+    var eq by mutableStateOf(io.github.devmathiux.surco.playback.EqSettings())
         private set
 
     /** Al terminar la cola sigue con canciones parecidas (ajuste de la PC). */
@@ -250,6 +255,10 @@ class SurcoViewModel(private val app: Application) : AndroidViewModel(app) {
 
     private fun loadTheme() {
         autoplay = runCatching { core.setting("autoplay") }.getOrNull() != "0"
+        io.github.devmathiux.surco.playback.EqSettings.parse(runCatching { core.setting("equalizer") }.getOrNull())?.let {
+            eq = it
+            io.github.devmathiux.surco.playback.Eq.set(it)
+        }
         val id = runCatching { core.setting("theme") }.getOrNull()
         val bg = runCatching { core.setting("theme_background") }.getOrNull()
         val accent = runCatching { core.setting("theme_accent") }.getOrNull()
@@ -274,6 +283,13 @@ class SurcoViewModel(private val app: Application) : AndroidViewModel(app) {
 
     private fun hex(c: androidx.compose.ui.graphics.Color) =
         "#%06X".format(c.toArgb() and 0xFFFFFF)
+
+    /** Cambia el ecualizador; se oye enseguida. `save` lo guarda (al soltar). */
+    fun setEq(value: io.github.devmathiux.surco.playback.EqSettings, save: Boolean = true) {
+        eq = value
+        io.github.devmathiux.surco.playback.Eq.set(value)
+        if (save) runCatching { core.setSetting("equalizer", value.format()) }
+    }
 
     fun toggleAutoplay() {
         autoplay = !autoplay
@@ -319,6 +335,7 @@ class SurcoViewModel(private val app: Application) : AndroidViewModel(app) {
             is Screen.Player -> s.from
             is Screen.Queue -> s.from
             is Screen.Settings -> s.from
+            is Screen.Equalizer -> s.from
             Screen.Search, Screen.Library -> Screen.Home
             Screen.Home -> return false
         }
