@@ -45,7 +45,8 @@ unwrap_used = "deny"
 expect_used = "warn"
 
 # En Android no hay certificados raíz en las rutas que lee
-# rustls-native-certs: sin esto toda conexión HTTPS falla ("error sending
-# request"). Se suman los de Mozilla (webpki-roots).
-[target.'cfg(target_os = "android")'.dependencies]
+# rustls-native-certs, y en iOS no los puede leer: sin esto toda conexión
+# HTTPS falla ("error sending request" / "UnknownIssuer"). Se suman los de
+# Mozilla (webpki-roots).
+[target.'cfg(any(target_os = "android", target_os = "ios"))'.dependencies]
 reqwest = { workspace = true, features = ["rustls-tls-webpki-roots"] }
