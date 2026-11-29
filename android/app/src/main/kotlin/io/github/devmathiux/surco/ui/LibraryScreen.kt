@@ -199,6 +199,8 @@ private fun ImportCard(vm: SurcoViewModel, initialLink: String?) {
                 Text(stringResource(R.string.import_subtitle), color = p.textSecondary, style = MaterialTheme.typography.bodyMedium)
             }
             SpotifyMark()
+            Spacer(Modifier.width(8.dp))
+            YouTubeMark()
         }
         Spacer(Modifier.height(14.dp))
         val shape = RoundedCornerShape(if (p.radius == 0.dp) 0.dp else 10.dp)
@@ -254,6 +256,23 @@ private fun SpotifyMark() {
     }
 }
 
+/** Rectángulo rojo redondeado con el triángulo blanco. */
+@Composable
+private fun YouTubeMark() {
+    Canvas(Modifier.size(width = 32.dp, height = 24.dp)) {
+        drawRoundRect(Color(0xFFFF0000), cornerRadius = androidx.compose.ui.geometry.CornerRadius(size.height * 0.28f))
+        val w = size.width
+        val h = size.height
+        val path = androidx.compose.ui.graphics.Path().apply {
+            moveTo(w * 0.40f, h * 0.30f)
+            lineTo(w * 0.66f, h * 0.50f)
+            lineTo(w * 0.40f, h * 0.70f)
+            close()
+        }
+        drawPath(path, Color.White)
+    }
+}
+
 @Composable
 private fun PlaylistRow(p: PlaylistSummary, onOpen: () -> Unit) {
     Row(
@@ -279,7 +298,7 @@ private fun PlaylistRow(p: PlaylistSummary, onOpen: () -> Unit) {
 private fun sourceName(source: String): String? = when (source) {
     OWN_SOURCE_NAME, "" -> null
     "csv" -> "CSV"
-    "youtube", "ytdlp" -> "YouTube"
+    "YouTube", "youtube" -> "YouTube"
     else -> "Spotify"
 }
 

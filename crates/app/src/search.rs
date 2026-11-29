@@ -16,6 +16,7 @@ use crate::icons::{self, Kind};
 use crate::playback::TrackRes;
 use crate::radio::track_from;
 use crate::{theme, Message, Notice, Screen, Surco, RUNTIME};
+pub use surco_provider::youtube_playlist_id;
 
 pub const SEARCH_INPUT: &str = "search-input";
 const SONGS: usize = 15;
@@ -154,31 +155,6 @@ pub enum SearchMsg {
     Clear,
     /// Llegó una playlist importada desde un link de YouTube.
     Imported(Result<(String, String, Vec<SearchResult>), String>),
-}
-
-/// Si es un link a una playlist de YouTube o YouTube Music, su ID (`list=`).
-pub fn youtube_playlist_id(input: &str) -> Option<String> {
-    let s = input.trim();
-    let rest = s
-        .strip_prefix("https://")
-        .or_else(|| s.strip_prefix("http://"))
-        .unwrap_or(s);
-    let host = rest.split(['/', '?']).next()?.to_ascii_lowercase();
-    let host_ok = host == "youtu.be" || host == "youtube.com" || host.ends_with(".youtube.com");
-    if !host_ok {
-        return None;
-    }
-    let query = s.split_once('?')?.1;
-    query
-        .split(['&', '#'])
-        .find_map(|kv| kv.strip_prefix("list="))
-        .filter(|id| {
-            !id.is_empty()
-                && id
-                    .bytes()
-                    .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
-        })
-        .map(str::to_owned)
 }
 
 /// "Soda Stereo - Topic", "SodaStereoVEVO" y "Soda Stereo" son el mismo artista.
@@ -1210,32 +1186,6 @@ pub fn add_button<'a>(track: &Track, from: Option<(usize, usize)>) -> Element<'a
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn detects_youtube_playlist_links() {
-        for (url, id) in [
-            (
-                "https://www.youtube.com/playlist?list=PLMoz13LLcTU-x",
-                Some("PLMoz13LLcTU-x"),
-            ),
-            (
-                "https://music.youtube.com/playlist?list=OLAK5uy_abc&si=xyz",
-                Some("OLAK5uy_abc"),
-            ),
-            (
-                "https://www.youtube.com/watch?v=dQw4w9WgXcQ&list=RDdQw4w9WgXcQ",
-                Some("RDdQw4w9WgXcQ"),
-            ),
-            ("https://www.youtube.com/watch?v=dQw4w9WgXcQ", None),
-            (
-                "https://open.spotify.com/playlist/37i9dQZF1DX4UtSsGT1Sbe",
-                None,
-            ),
-            ("https://evil.com/?list=x&youtube.com/", None),
-        ] {
-            assert_eq!(youtube_playlist_id(url).as_deref(), id, "{url}");
-        }
-    }
 
     #[test]
     fn compacts_counts_and_scales_popularity() {
