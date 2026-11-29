@@ -1,0 +1,7 @@
+.gradle/
+build/
+local.properties
+.idea/
+*.iml
+# Los genera la compilación del núcleo en Rust (ver app/build.gradle.kts).
+app/src/main/jniLibs/
