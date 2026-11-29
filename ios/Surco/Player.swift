@@ -152,6 +152,11 @@ final class Player {
 
     func toggleRepeat() { repeatOne.toggle() }
 
+    /// El ecualizador cambió: si se prendió, se pone en la canción que suena.
+    func refreshEq() {
+        if let item = player.currentItem { Task { await attachEq(to: item) } }
+    }
+
     func toggle() {
         guard current != nil else { return }
         if playing { player.pause() } else { player.play() }
@@ -245,6 +250,7 @@ final class Player {
         try? AVAudioSession.sharedInstance().setActive(true)
         player.replaceCurrentItem(with: playerItem)
         player.play()
+        Task { await attachEq(to: playerItem) }
         playing = true
         played.insert(video)
         playedTitles.append(item.title)

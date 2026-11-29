@@ -6,6 +6,7 @@ struct SettingsView: View {
     @Environment(\.palette) private var p
     @Environment(\.dismiss) private var dismiss
     @State private var custom = Color.blue
+    @State private var openEq = false
 
     var body: some View {
         NavigationStack {
@@ -57,6 +58,21 @@ struct SettingsView: View {
                         .background(p.card, in: RoundedRectangle(cornerRadius: p.corner, style: .continuous))
                         .padding(.horizontal, 16)
 
+                        NavigationLink {
+                            EqualizerView()
+                        } label: {
+                            HStack {
+                                Image(systemName: "slider.vertical.3").foregroundStyle(p.accent)
+                                Text(tr("equalizer")).foregroundStyle(p.text)
+                                Spacer()
+                                Text(tr(model.eq.enabled ? "on" : "off")).foregroundStyle(p.secondary)
+                                Image(systemName: "chevron.right").font(.footnote).foregroundStyle(p.secondary)
+                            }
+                            .padding(14)
+                            .background(p.card, in: RoundedRectangle(cornerRadius: p.corner, style: .continuous))
+                        }
+                        .padding(.horizontal, 16)
+
                         Text(trf("version", model.version()))
                             .font(.footnote)
                             .foregroundStyle(p.secondary)
@@ -72,8 +88,10 @@ struct SettingsView: View {
                     Button(tr("ok")) { dismiss() }
                 }
             }
+            .navigationDestination(isPresented: $openEq) { EqualizerView() }
         }
         .onAppear { custom = model.palette.accent }
+        .onAppear { if model.env["SURCO_EQ"] == "1" { openEq = true } }
     }
 
     private func group(_ title: String, _ subtitle: String?) -> some View {

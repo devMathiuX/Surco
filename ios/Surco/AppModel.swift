@@ -14,6 +14,7 @@ final class AppModel {
     private(set) var home: Home?
     private(set) var palette = ThemePalette.all[0]
     private(set) var autoplay = true
+    private(set) var eq = EqSettings()
     /// Cambia cuando cambia una playlist o las favoritas (para releer).
     private(set) var libraryVersion = 0
     var importing = false
@@ -128,6 +129,10 @@ final class AppModel {
 
     private func loadSettings() {
         autoplay = setting("autoplay") != "0"
+        if let saved = EqSettings.parse(setting("equalizer")) {
+            eq = saved
+            Eq.set(saved)
+        }
         player?.radio = autoplay
         palette = ThemePalette.named(
             setting("theme"), background: setting("theme_background"), accent: setting("theme_accent")
@@ -151,6 +156,13 @@ final class AppModel {
         autoplay.toggle()
         player?.radio = autoplay
         try? core?.setSetting(key: "autoplay", value: autoplay ? "1" : "0")
+    }
+
+    func setEq(_ settings: EqSettings) {
+        eq = settings
+        Eq.set(settings)
+        try? core?.setSetting(key: "equalizer", value: settings.format())
+        player?.refreshEq()
     }
 
     func version() -> String { core?.version() ?? "" }
