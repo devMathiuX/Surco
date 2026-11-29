@@ -21,7 +21,6 @@ import androidx.compose.material.icons.automirrored.filled.QueueMusic
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
-import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Repeat
 import androidx.compose.material.icons.filled.RepeatOne
@@ -80,9 +79,6 @@ internal fun PlayerScreen(vm: SurcoViewModel, player: PlayerConnection) {
                             textAlign = TextAlign.Center,
                         )
                     }
-                }
-                IconButton(onClick = { vm.show(Screen.Equalizer(vm.screen)) }) {
-                    Icon(Icons.Filled.GraphicEq, stringResource(R.string.equalizer), tint = if (vm.eq.enabled) p.accent else p.text)
                 }
                 IconButton(onClick = { vm.show(Screen.Queue((vm.screen as Screen.Player).from)) }) {
                     Icon(Icons.AutoMirrored.Filled.QueueMusic, stringResource(R.string.queue), tint = p.text)

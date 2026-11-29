@@ -233,9 +233,10 @@ private const val THUMB_ZOOM = 1.34f
 
 /**
  * Texto de una línea que, si no entra, se desliza para mostrarse entero
- * (como en la PC).
+ * (como en la PC). Solo para la canción que está sonando: en las listas,
+ * con [on] en false, queda cortado.
  */
-fun Modifier.slide(): Modifier = this.basicMarquee(
+fun Modifier.slide(on: Boolean = true): Modifier = if (!on) this else this.basicMarquee(
     iterations = Int.MAX_VALUE,
     initialDelayMillis = 1_500,
     repeatDelayMillis = 2_000,
@@ -340,13 +341,21 @@ fun SongRow(
         Column(Modifier.weight(1f)) {
             Text(
                 title,
-                Modifier.slide(),
+                Modifier.slide(current),
                 color = if (current) p.accent else p.text,
                 fontWeight = FontWeight.SemiBold,
                 fontSize = 16.sp,
                 maxLines = 1,
+                overflow = if (current) TextOverflow.Clip else TextOverflow.Ellipsis,
             )
-            Text(subtitle, Modifier.slide(), color = p.textSecondary, style = MaterialTheme.typography.bodyMedium, maxLines = 1)
+            Text(
+                subtitle,
+                Modifier.slide(current),
+                color = p.textSecondary,
+                style = MaterialTheme.typography.bodyMedium,
+                maxLines = 1,
+                overflow = if (current) TextOverflow.Clip else TextOverflow.Ellipsis,
+            )
         }
         if (current) {
             Equalizer(playing, modifier = Modifier.padding(horizontal = 8.dp))

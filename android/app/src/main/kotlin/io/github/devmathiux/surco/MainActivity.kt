@@ -11,7 +11,15 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.lifecycle.lifecycleScope
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import io.github.devmathiux.surco.ui.PlayerConnection
+import io.github.devmathiux.surco.ui.Splash
 import io.github.devmathiux.surco.ui.SurcoScreen
 import io.github.devmathiux.surco.ui.SurcoTheme
 import io.github.devmathiux.surco.ui.SurcoViewModel
@@ -36,7 +44,14 @@ class MainActivity : ComponentActivity() {
             }
         })
         setContent {
-            SurcoTheme(vm.palette) { SurcoScreen(vm, player, shared) }
+            // La animación de entrada solo al abrir la app, no al rotar la pantalla.
+            var intro by rememberSaveable { mutableStateOf(savedInstanceState == null) }
+            SurcoTheme(vm.palette) {
+                Box(Modifier.fillMaxSize()) {
+                    SurcoScreen(vm, player, shared)
+                    if (intro) Splash(onDone = { intro = false })
+                }
+            }
         }
     }
 
