@@ -199,6 +199,7 @@ class SurcoViewModel(private val app: Application) : AndroidViewModel(app) {
     }
 
     fun sendCode(email: String) {
+        if (accountBusy) return
         accountBusy = true
         viewModelScope.launch {
             try {
@@ -214,6 +215,9 @@ class SurcoViewModel(private val app: Application) : AndroidViewModel(app) {
 
     fun verifyCode(code: String) {
         val email = codeSentTo ?: return
+        // El código sirve una sola vez: un segundo toque (o "Listo" del
+        // teclado más el botón) llegaba tarde y Supabase contestaba 403.
+        if (accountBusy) return
         accountBusy = true
         viewModelScope.launch {
             try {
