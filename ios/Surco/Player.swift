@@ -5,6 +5,19 @@ import UIKit
 
 /// Un elemento de la cola: una canción (de una playlist, el video se elige
 /// al cargarla) o un video concreto (del buscador o de la radio).
+/// Repetir: nada, toda la cola (la playlist) o la canción que suena.
+enum RepeatMode: String {
+    case off, all, one
+
+    var next: RepeatMode {
+        switch self {
+        case .off: .all
+        case .all: .one
+        case .one: .off
+        }
+    }
+}
+
 struct QueueItem: Identifiable, Equatable {
     let id = UUID()
     var video: String?
@@ -56,7 +69,7 @@ final class Player {
     /// De dónde viene la cola ("Reproduciendo de: …").
     private(set) var from = ""
     private(set) var shuffle = false
-    private(set) var repeatOne = false
+    private(set) var repeatMode = RepeatMode.off
 
     var current: QueueItem? { index.flatMap { queue.indices.contains($0) ? queue[$0] : nil } }
 
@@ -90,15 +103,22 @@ final class Player {
         ) { [weak self] time in
             MainActor.assumeIsolated { self?.tick(time) }
         }
+        repeatMode = RepeatMode(rawValue: UserDefaults.standard.string(forKey: "repeat") ?? "") ?? .off
         setupRemote()
         Task { await core.warmUp() }
     }
 
     // MARK: Cola
 
-    func play(_ items: [QueueItem], at start: Int = 0, from: String = "") {
+    /// Pone a sonar una lista. Si es una playlist, el aleatorio es el que
+    /// quedó la última vez que se escuchó (o `shuffle`, si se pide).
+    func play(_ items: [QueueItem], at start: Int = 0, from: String = "", shuffle wanted: Bool? = nil) {
         var items = items
         var start = start
+        if let playlist = items.first?.playlistId {
+            shuffle = wanted ?? UserDefaults.standard.bool(forKey: Self.shuffleKey(playlist))
+            if wanted != nil { saveShuffle(playlist) }
+        }
         if shuffle, items.indices.contains(start) {
             let first = items.remove(at: start)
             items = [first] + items.shuffled()
@@ -153,12 +173,27 @@ final class Player {
 
     func toggleShuffle() {
         shuffle.toggle()
+        if let playlist = current?.playlistId { saveShuffle(playlist) }
         guard shuffle, let index else { return }
         let rest = queue[(index + 1)...].shuffled()
         queue = Array(queue[...index]) + rest
     }
 
-    func toggleRepeat() { repeatOne.toggle() }
+    func toggleRepeat() {
+        repeatMode = repeatMode.next
+        UserDefaults.standard.set(repeatMode.rawValue, forKey: "repeat")
+    }
+
+    /// Si una playlist quedó en aleatorio (se recuerda por playlist).
+    static func shuffleOn(_ playlist: String) -> Bool {
+        UserDefaults.standard.bool(forKey: shuffleKey(playlist))
+    }
+
+    private static func shuffleKey(_ playlist: String) -> String { "shuffle.\(playlist)" }
+
+    private func saveShuffle(_ playlist: String) {
+        UserDefaults.standard.set(shuffle, forKey: Self.shuffleKey(playlist))
+    }
 
     /// El ecualizador cambió: si se prendió, se pone en la canción que suena.
     func refreshEq() {
@@ -173,7 +208,14 @@ final class Player {
     }
 
     func next() {
-        guard let index, index + 1 < queue.count else {
+        guard let index else { return }
+        if index + 1 >= queue.count, repeatMode == .all, !queue.isEmpty {
+            // Repetir la playlist: vuelve a la primera (otro orden si es aleatorio).
+            if shuffle { queue.shuffle() }
+            load(0)
+            return
+        }
+        guard index + 1 < queue.count else {
             player.pause()
             playing = false
             return
@@ -254,7 +296,7 @@ final class Player {
         ) { [weak self] _ in
             MainActor.assumeIsolated {
                 guard let self else { return }
-                if self.repeatOne { self.seek(to: 0); self.player.play() } else { self.next() }
+                if self.repeatMode == .one { self.seek(to: 0); self.player.play() } else { self.next() }
             }
         }
         try? AVAudioSession.sharedInstance().setActive(true)
@@ -283,7 +325,9 @@ final class Player {
 
     /// Radio: con una canción o menos por delante, suma parecidas.
     private func extendIfNeeded(seed: String, force: Bool = false) {
-        guard radio || force, let index, queue.count - index <= 2, radioTask == nil else { return }
+        // Repitiendo no se agregan parecidas (como en la PC).
+        guard (radio && repeatMode == .off) || force, let index, queue.count - index <= 2,
+              radioTask == nil else { return }
         let avoidIds = Array(played) + queue.compactMap(\.video)
         let avoidTitles = playedTitles + queue.map(\.title)
         radioTask = Task { [weak self] in

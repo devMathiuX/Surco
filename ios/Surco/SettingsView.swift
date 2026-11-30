@@ -7,6 +7,7 @@ struct SettingsView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var custom = Color.blue
     @State private var openEq = false
+    @State private var pickingAccent = false
 
     var body: some View {
         NavigationStack {
@@ -25,26 +26,21 @@ struct SettingsView: View {
                         .padding(.horizontal, 16)
 
                         group(tr("accent_color"), tr("accent_hint"))
-                        LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: 6), spacing: 12) {
-                            ForEach(accentSwatches, id: \.self) { hex in
-                                Button { model.setAccent(Color(hex: hex)) } label: {
-                                    Circle().fill(Color(hex: hex))
-                                        .frame(width: 36, height: 36)
-                                        .overlay {
-                                            if model.palette.accent.hexString == Color(hex: hex).hexString {
-                                                Circle().stroke(p.text, lineWidth: 2.5).padding(-4)
-                                            }
-                                        }
-                                }
+                        Button { pickingAccent = true } label: {
+                            HStack(spacing: 12) {
+                                Circle().fill(model.palette.accent).frame(width: 28, height: 28)
+                                Text(tr("accent_color")).foregroundStyle(p.text)
+                                Spacer()
+                                Text(model.palette.accent.hexString.uppercased())
+                                    .font(.footnote.monospaced())
+                                    .foregroundStyle(p.secondary)
+                                Image(systemName: "chevron.right").font(.footnote).foregroundStyle(p.secondary)
                             }
-                            ColorPicker("", selection: $custom, supportsOpacity: false)
-                                .labelsHidden()
-                                .frame(width: 36, height: 36)
-                                .onChange(of: custom) { _, color in
-                                    if color.hexString != model.palette.accent.hexString { model.setAccent(color) }
-                                }
+                            .padding(14)
+                            .background(p.card, in: RoundedRectangle(cornerRadius: p.corner, style: .continuous))
                         }
-                        .padding(.horizontal, 20)
+                        .buttonStyle(.plain)
+                        .padding(.horizontal, 16)
 
                         group(tr("more_settings"), nil)
                         HStack {
@@ -110,9 +106,48 @@ struct SettingsView: View {
                 }
             }
             .navigationDestination(isPresented: $openEq) { EqualizerView() }
+            .sheet(isPresented: $pickingAccent) {
+                accentPicker
+                    .presentationDetents([.height(250)])
+                    .presentationDragIndicator(.visible)
+                    .presentationBackground(p.panel)
+            }
         }
         .onAppear { custom = model.palette.accent }
         .onAppear { if model.env["SURCO_EQ"] == "1" { openEq = true } }
+        .onAppear { if model.env["SURCO_ACCENT"] == "1" { pickingAccent = true } }
+    }
+
+    /// Ventana con los colores de acento (se abre al tocar "Color de acento").
+    private var accentPicker: some View {
+        VStack(alignment: .leading, spacing: 18) {
+            Text(tr("accent_pick")).font(.headline).foregroundStyle(p.text)
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: 6), spacing: 14) {
+                ForEach(accentSwatches, id: \.self) { hex in
+                    Button {
+                        model.setAccent(Color(hex: hex))
+                        pickingAccent = false
+                    } label: {
+                        Circle().fill(Color(hex: hex))
+                            .frame(width: 38, height: 38)
+                            .overlay {
+                                if model.palette.accent.hexString == Color(hex: hex).hexString {
+                                    Circle().stroke(p.text, lineWidth: 2.5).padding(-4)
+                                }
+                            }
+                    }
+                }
+                ColorPicker("", selection: $custom, supportsOpacity: false)
+                    .labelsHidden()
+                    .frame(width: 38, height: 38)
+                    .onChange(of: custom) { _, color in
+                        if color.hexString != model.palette.accent.hexString { model.setAccent(color) }
+                    }
+            }
+        }
+        .padding(.horizontal, 24)
+        .padding(.top, 28)
+        .frame(maxHeight: .infinity, alignment: .top)
     }
 
     private func group(_ title: String, _ subtitle: String?) -> some View {

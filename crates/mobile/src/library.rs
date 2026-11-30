@@ -188,6 +188,27 @@ impl Core {
         Ok(true)
     }
 
+    /// Agrega un video (por ejemplo, una recomendada) al final de una
+    /// playlist, con ese video ya elegido para la canción. `false` si ya estaba.
+    pub fn add_video_to_playlist(&self, id: String, video: crate::Video) -> Result<bool> {
+        let result = surco_provider::SearchResult {
+            id: video.id.clone(),
+            title: video.title,
+            channel: video.channel,
+            duration: video.duration_secs.map(std::time::Duration::from_secs),
+            views: video.views,
+        };
+        let track = surco_provider::track_from(&result);
+        let m = surco_resolver::Match {
+            youtube_id: video.id,
+            score: 100,
+            manual: true,
+            candidates: Vec::new(),
+        };
+        self.store()?.save_match(&cache_key(&track), &m)?;
+        self.add_to_playlist(id, Song::from(track))
+    }
+
     /// Saca la canción de la posición `index`.
     pub fn remove_from_playlist(&self, id: String, index: u32) -> Result<PlaylistDetail> {
         let mut stored = self.stored(&id)?;

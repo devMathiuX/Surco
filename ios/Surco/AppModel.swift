@@ -122,6 +122,16 @@ final class AppModel {
         reload()
     }
 
+    /// Agrega un video (una recomendada) a una playlist. `false` si ya estaba.
+    @discardableResult
+    func addVideo(_ video: Video, to playlist: PlaylistDetail) -> Bool {
+        let added = (try? core?.addVideoToPlaylist(id: playlist.id, video: video)) ?? false
+        let name = playlist.id == "favoritos" ? tr("favorites") : playlist.name
+        notice = trf(added ? "added_to" : "already_in", name)
+        reload()
+        return added
+    }
+
     func remove(at index: Int, from id: String) -> PlaylistDetail? {
         let d = try? core?.removeFromPlaylist(id: id, index: UInt32(index))
         reload()
