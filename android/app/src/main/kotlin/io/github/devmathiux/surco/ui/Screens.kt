@@ -15,11 +15,14 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AddCircleOutline
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Favorite
@@ -243,7 +246,7 @@ private fun PlaylistScreen(vm: SurcoViewModel, player: PlayerConnection, id: Str
     LazyColumn(contentPadding = PaddingValues(bottom = 8.dp)) {
         item {
             Header(detail.name, onBack = { vm.back() }) {
-                if (detail.editable && !vm.isFavoritesPlaylist(detail.id)) {
+                if (!vm.isFavoritesPlaylist(detail.id)) {
                     IconButton(onClick = { renaming = true }) { Icon(Icons.Filled.Edit, stringResource(R.string.rename), tint = P.textSecondary) }
                 }
                 if (!vm.isFavoritesPlaylist(detail.id)) {
@@ -297,6 +300,7 @@ private fun PlaylistScreen(vm: SurcoViewModel, player: PlayerConnection, id: Str
                 },
             )
         }
+        recsSection(vm, player, detail.id, detail.name)
     }
     if (renaming) {
         NameDialog(stringResource(R.string.rename), detail.name, stringResource(R.string.save), onDone = { vm.rename(detail.id, it) }, onClose = { renaming = false })
@@ -311,6 +315,60 @@ private fun PlaylistScreen(vm: SurcoViewModel, player: PlayerConnection, id: Str
             },
             dismissButton = { TextButton(onClick = { deleting = false }) { Text(stringResource(R.string.cancel)) } },
         )
+    }
+}
+
+/**
+ * Recomendadas al final de la playlist (como en la PC): canciones parecidas
+ * con un + para sumarlas; tocarlas las hace sonar con más parecidas.
+ */
+private fun androidx.compose.foundation.lazy.LazyListScope.recsSection(
+    vm: SurcoViewModel,
+    player: PlayerConnection,
+    id: String,
+    name: String,
+) {
+    val state = vm.recs[id]
+    item(key = "recs-title") {
+        Row(Modifier.padding(start = 20.dp, end = 12.dp, top = 24.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(stringResource(R.string.recs_title), color = P.text, fontWeight = FontWeight.SemiBold, fontSize = 18.sp)
+                Text(stringResource(R.string.recs_subtitle), color = P.textSecondary, style = MaterialTheme.typography.bodySmall)
+            }
+            if (state is Recs.Ready || state is Recs.Failed) {
+                OutlinePill(
+                    stringResource(if (state is Recs.Failed) R.string.recs_retry else R.string.recs_more),
+                    onClick = { vm.loadRecs(id, again = true) },
+                    icon = Icons.Filled.Refresh,
+                )
+            }
+        }
+    }
+    when (state) {
+        null, Recs.Loading -> item(key = "recs-loading") {
+            Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) {
+                CircularProgressIndicator(color = P.accent, modifier = Modifier.size(28.dp))
+            }
+        }
+        Recs.Failed -> item(key = "recs-failed") {
+            Text(stringResource(R.string.recs_failed), Modifier.padding(horizontal = 20.dp, vertical = 12.dp), color = P.textSecondary)
+        }
+        is Recs.Ready -> items(state.list, key = { "rec-" + it.id }) { v ->
+            val current = player.now.mediaId == "video#${v.id}"
+            SongRow(
+                title = v.title,
+                subtitle = listOfNotNull(v.channel, v.durationSecs?.let { formatMs(it.toLong() * 1000) }).joinToString(" • "),
+                cover = videoCover(v.id),
+                current = current,
+                playing = current && player.now.playing,
+                onClick = { player.radio(v.id, v.title, v.channel, name) },
+                trailing = {
+                    IconButton(onClick = { vm.addRec(id, v) }) {
+                        Icon(Icons.Filled.AddCircleOutline, stringResource(R.string.recs_add), tint = P.accent)
+                    }
+                },
+            )
+        }
     }
 }
 

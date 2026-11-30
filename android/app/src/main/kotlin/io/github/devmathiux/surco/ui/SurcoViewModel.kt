@@ -16,6 +16,7 @@ import io.github.devmathiux.surco.core.Song
 import io.github.devmathiux.surco.core.Video
 import androidx.compose.ui.graphics.toArgb
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -49,6 +50,8 @@ class SurcoViewModel(private val app: Application) : AndroidViewModel(app) {
         private set
     var openPlaylist by mutableStateOf<PlaylistDetail?>(null)
         private set
+    /** Recomendadas al final de cada playlist (por ID), como en la PC. */
+    val recs = androidx.compose.runtime.mutableStateMapOf<String, Recs>()
     var importing by mutableStateOf(false)
         private set
     var notice by mutableStateOf<String?>(null)
@@ -196,6 +199,7 @@ class SurcoViewModel(private val app: Application) : AndroidViewModel(app) {
     }
 
     fun sendCode(email: String) {
+        if (accountBusy) return
         accountBusy = true
         viewModelScope.launch {
             try {
@@ -211,6 +215,9 @@ class SurcoViewModel(private val app: Application) : AndroidViewModel(app) {
 
     fun verifyCode(code: String) {
         val email = codeSentTo ?: return
+        // El código sirve una sola vez: un segundo toque (o "Listo" del
+        // teclado más el botón) llegaba tarde y Supabase contestaba 403.
+        if (accountBusy) return
         accountBusy = true
         viewModelScope.launch {
             try {
@@ -251,7 +258,7 @@ class SurcoViewModel(private val app: Application) : AndroidViewModel(app) {
         }
     }
 
-    private fun str(id: Int, vararg args: Any) = app.getString(id, *args)
+    private fun str(id: Int, vararg args: Any) = io.github.devmathiux.surco.Lang.resources(app).getString(id, *args)
 
     private fun loadTheme() {
         autoplay = runCatching { core.setting("autoplay") }.getOrNull() != "0"
@@ -324,6 +331,7 @@ class SurcoViewModel(private val app: Application) : AndroidViewModel(app) {
             openPlaylist = null
             loadPlaylist(s.id)
         }
+        if (s is Screen.Playlist && recs[s.id] == null) loadRecs(s.id)
         if (s == Screen.Home) reload()
         screen = s
     }
@@ -374,6 +382,26 @@ class SurcoViewModel(private val app: Application) : AndroidViewModel(app) {
         val p = core.createPlaylist(name)
         first?.let { core.addToPlaylist(p.id, it) }
     }) { reload() }
+
+    /** Pide recomendadas para la playlist; con [again], otras distintas. */
+    fun loadRecs(id: String, again: Boolean = false) {
+        if (recs[id] == Recs.Loading) return
+        recs[id] = Recs.Loading
+        viewModelScope.launch {
+            val r = runCatching { core.playlistRecs(id, again) }
+            recs[id] = r.fold({ Recs.Ready(it) }, { Recs.Failed })
+        }
+    }
+
+    /** Suma una recomendada a la playlist (con ese mismo video). */
+    fun addRec(id: String, video: Video) {
+        viewModelScope.launch {
+            val added = withContext(Dispatchers.IO) { runCatching { core.addVideoToPlaylist(id, video) } }
+            added.onFailure { notice = it.message }
+            (recs[id] as? Recs.Ready)?.let { recs[id] = Recs.Ready(it.list.filter { v -> v.id != video.id }) }
+            reload()
+        }
+    }
 
     fun rename(id: String, name: String) = io({ core.renamePlaylist(id, name) }) { reload() }
 
@@ -440,21 +468,33 @@ class SurcoViewModel(private val app: Application) : AndroidViewModel(app) {
             delay(TYPING_PAUSE_MS)
             searching = true
             launch {
-                suggestions = runCatching { core.suggestions(text, app.resources.configuration.locales[0].language) }
-                    .getOrDefault(emptyList()).take(5)
+                suggestions = orEmpty { core.suggestions(text, app.resources.configuration.locales[0].language) }.take(5)
             }
-            val found = launch {
-                artists = runCatching { core.searchArtists(text, 8u) }.getOrDefault(emptyList())
-            }
+            val found = launch { artists = orEmpty { core.searchArtists(text, 8u) } }
             try {
                 results = core.searchVideos(text, 20u)
                 found.join()
+            } catch (e: CancellationException) {
+                // Se escribió algo más: la búsqueda nueva reemplaza a esta. No es un error.
+                throw e
             } catch (e: Exception) {
                 notice = e.message
             } finally {
-                searching = false
+                if (searchJob == coroutineContext[Job]) searching = false
             }
         }
+    }
+
+    /**
+     * El resultado, o una lista vacía si falla. A diferencia de `runCatching`,
+     * deja pasar la cancelación (si no, una búsqueda vieja borraba la nueva).
+     */
+    private suspend fun <T> orEmpty(block: suspend () -> List<T>): List<T> = try {
+        block()
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        emptyList()
     }
 
     companion object {
@@ -465,4 +505,11 @@ class SurcoViewModel(private val app: Application) : AndroidViewModel(app) {
         private const val RELEASES_API = "https://api.github.com/repos/devMathiuX/Surco/releases/latest"
         private const val PULL_EVERY_MS = 5 * 60_000L
     }
+}
+
+/** Estado de las recomendadas de una playlist. */
+sealed interface Recs {
+    data object Loading : Recs
+    data object Failed : Recs
+    data class Ready(val list: List<Video>) : Recs
 }

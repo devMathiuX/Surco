@@ -325,6 +325,7 @@ fun SongRow(
     boxed: Boolean = false,
     showPlay: Boolean = false,
     menu: (@Composable (dismiss: () -> Unit) -> Unit)? = null,
+    trailing: (@Composable () -> Unit)? = null,
 ) {
     var open by remember { mutableStateOf(false) }
     val p = P
@@ -362,6 +363,7 @@ fun SongRow(
         } else if (showPlay) {
             Icon(Icons.Filled.PlayArrow, null, tint = p.textSecondary, modifier = Modifier.padding(horizontal = 8.dp))
         }
+        trailing?.invoke()
         if (menu != null) {
             Box {
                 IconButton(onClick = { open = true }) { Icon(Icons.Filled.MoreVert, stringResource(R.string.more), tint = p.textSecondary) }
