@@ -11,6 +11,11 @@ struct PlaylistView: View {
     @State private var renaming = false
     @State private var newName = ""
     @State private var confirmRemove = false
+    /// Recomendadas al final (parecidas a canciones de la playlist).
+    @State private var recs: [Video] = []
+    @State private var recsState = RecsState.idle
+
+    enum RecsState { case idle, loading, ready, failed }
 
     var body: some View {
         ZStack {
@@ -35,9 +40,12 @@ struct PlaylistView: View {
                             }
                             .padding(.horizontal, 20)
                         }
+                        recommendations(detail)
                     }
                     .padding(.bottom, 16)
                 }
+                // Capturas del CI: abrir la playlist abajo, en las recomendadas.
+                .defaultScrollAnchor(model.env["SURCO_SCROLL"] == "bottom" ? .bottom : .top)
             } else {
                 ProgressView()
             }
@@ -76,6 +84,10 @@ struct PlaylistView: View {
         }
         .task(id: model.libraryVersion) { load() }
         .task { await resolveMissing() }
+        // Las recomendadas, apenas se conoce el video de alguna canción.
+        .task(id: detail?.videos.contains { $0 != nil } ?? false) {
+            if recsState == .idle { await loadRecs() }
+        }
     }
 
     private func title(_ d: PlaylistDetail) -> String { d.id == "favoritos" ? tr("favorites") : d.name }
@@ -91,12 +103,13 @@ struct PlaylistView: View {
             HStack(spacing: 12) {
                 PillButton(title: tr("play_all"), icon: "play.fill") { play(d, from: 0) }
                 Button {
-                    if !(model.player?.shuffle ?? false) { model.player?.toggleShuffle() }
-                    play(d, from: Int.random(in: 0..<max(d.songs.count, 1)))
+                    play(d, from: Int.random(in: 0..<max(d.songs.count, 1)), shuffle: true)
                 } label: {
+                    let on = shuffleOn(d)
                     Image(systemName: "shuffle")
                         .font(.title3)
-                        .foregroundStyle(p.accent)
+                        .foregroundStyle(on ? p.onAccent : p.accent)
+                        .background(on ? p.accent : .clear, in: RoundedRectangle(cornerRadius: p.radius == 0 ? 0 : 23))
                         .frame(width: 50, height: 46)
                         .background(p.raised, in: RoundedRectangle(cornerRadius: p.radius == 0 ? 0 : 23))
                 }
@@ -113,12 +126,103 @@ struct PlaylistView: View {
         detail = try? model.core?.playlist(id: id)
     }
 
-    private func play(_ detail: PlaylistDetail, from start: Int) {
+    private func play(_ detail: PlaylistDetail, from start: Int, shuffle: Bool? = nil) {
         guard !detail.songs.isEmpty else { return }
         let items = detail.songs.enumerated().map { i, song in
             QueueItem(song: song, video: detail.videos[safe: i] ?? nil, playlistId: detail.id)
         }
-        model.player?.play(items, at: start, from: title(detail))
+        model.player?.play(items, at: start, from: title(detail), shuffle: shuffle)
+    }
+
+    /// La playlist quedó en aleatorio (la que suena según el reproductor;
+    /// otra, según lo guardado).
+    private func shuffleOn(_ d: PlaylistDetail) -> Bool {
+        if let player = model.player, player.current?.playlistId == d.id { return player.shuffle }
+        return Player.shuffleOn(d.id)
+    }
+
+    // MARK: Recomendadas
+
+    @ViewBuilder
+    private func recommendations(_ d: PlaylistDetail) -> some View {
+        SectionTitle(tr("recommended")) {
+            if recsState != .loading, d.videos.contains(where: { $0 != nil }) {
+                Button { Task { await loadRecs() } } label: {
+                    Label(tr("other_recs"), systemImage: "arrow.clockwise").font(.subheadline)
+                }
+                .foregroundStyle(p.accent)
+            }
+        }
+        switch recsState {
+        case .loading:
+            ProgressView().frame(maxWidth: .infinity).padding(.vertical, 12)
+        case .failed:
+            note(tr("recs_failed"))
+        case .ready where recs.isEmpty:
+            note(tr("recs_empty"))
+        case .idle:
+            note(tr(d.songs.isEmpty ? "recs_add_songs" : "recs_need_songs"))
+        default:
+            ForEach(recs, id: \.id) { video in
+                HStack(spacing: 4) {
+                    SongRow(
+                        video: video.id, title: video.title, subtitle: video.channel ?? "",
+                        action: { model.player?.play(video: video, from: tr("recommended")) }
+                    ) {
+                        SongMenu(item: QueueItem(video: video))
+                    }
+                    Button {
+                        if model.addVideo(video, to: d) {
+                            recs.removeAll { $0.id == video.id }
+                        }
+                    } label: {
+                        Image(systemName: "plus.circle.fill")
+                            .font(.title2)
+                            .foregroundStyle(p.accent)
+                            .frame(width: 40, height: 40)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(tr("add_to"))
+                }
+                .padding(.horizontal, 20)
+            }
+        }
+    }
+
+    private func note(_ text: String) -> some View {
+        Text(text)
+            .font(.subheadline)
+            .foregroundStyle(p.secondary)
+            .padding(.horizontal, 20)
+            .padding(.vertical, 6)
+    }
+
+    /// Parecidas (Mix de YouTube) a dos canciones de la playlist: una al
+    /// azar y la última (como en la PC). Cada vez que se piden salen otras.
+    private func loadRecs() async {
+        guard let core = model.core, let d = detail else { return }
+        let videos = d.videos.compactMap { $0 }
+        guard let random = videos.randomElement(), let last = videos.last else { return }
+        recsState = .loading
+        let seeds = random == last ? [random] : [random, last]
+        let avoid = videos + recs.map(\.id)
+        let titles = d.songs.map(\.title)
+        var lists: [[Video]] = []
+        for seed in seeds {
+            if let list = try? await core.similar(videoId: seed, avoidIds: avoid, avoidTitles: titles, limit: 10) {
+                lists.append(list)
+            }
+        }
+        // Mezcladas, para que no salgan todas del mismo artista.
+        var out: [Video] = []
+        var seen = Set<String>()
+        for i in 0..<(lists.map(\.count).max() ?? 0) {
+            for list in lists where i < list.count && seen.insert(list[i].id).inserted {
+                out.append(list[i])
+            }
+        }
+        recs = Array(out.prefix(10))
+        recsState = lists.isEmpty ? .failed : .ready
     }
 
     /// Elige de a uno los videos que faltan (primero los de arriba).

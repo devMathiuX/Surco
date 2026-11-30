@@ -40,8 +40,26 @@ def table(name: str, values: dict) -> str:
 es = load("values")
 en = load("values-en")
 # Textos que solo usa la app de iPhone.
-es.update({"language": "Idioma"})
-en.update({"language": "Language"})
+es.update({
+    "language": "Idioma",
+    "recommended": "Recomendadas",
+    "other_recs": "Otras",
+    "recs_need_songs": "Las recomendaciones aparecen cuando Surco encuentra en YouTube alguna canción de esta playlist (por ejemplo, al escucharla).",
+    "recs_add_songs": "Agregá canciones desde el buscador y acá van a aparecer recomendaciones.",
+    "recs_failed": "No pude traer recomendaciones. Probá con Otras.",
+    "recs_empty": "No encontré canciones nuevas para recomendar. Probá con Otras.",
+    "accent_pick": "Elegí un color",
+})
+en.update({
+    "language": "Language",
+    "recommended": "Recommended",
+    "other_recs": "Others",
+    "recs_need_songs": "Recommendations show up once Surco finds a song from this playlist on YouTube (for example, when you play it).",
+    "recs_add_songs": "Add songs from search and recommendations will show up here.",
+    "recs_failed": "Couldn't get recommendations. Try Others.",
+    "recs_empty": "Found no new songs to recommend. Try Others.",
+    "accent_pick": "Pick a color",
+})
 body = (
     "// Generado por ios/scripts/strings.py desde los textos de Android. No editar a mano.\n\n"
     + table("stringsEs", es)

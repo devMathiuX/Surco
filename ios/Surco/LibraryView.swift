@@ -52,6 +52,8 @@ struct LibraryView: View {
                 link = l
                 await importLink(open: model.env["SURCO_SCREEN"] == "playlist")
                 tab = 1
+            } else if model.env["SURCO_SCREEN"] == "playlist", let first = model.imported.first {
+                path.append(first.id)
             }
         }
     }
