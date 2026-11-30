@@ -234,7 +234,7 @@ final class AppModel {
     }
 
     func sendCode(_ email: String) async {
-        guard let core else { return }
+        guard let core, !accountBusy else { return }
         accountBusy = true
         defer { accountBusy = false }
         do {
@@ -247,7 +247,8 @@ final class AppModel {
     }
 
     func verifyCode(_ code: String) async {
-        guard let core, let email = codeSentTo else { return }
+        // El código sirve una sola vez: un segundo toque daba 403.
+        guard let core, let email = codeSentTo, !accountBusy else { return }
         accountBusy = true
         defer { accountBusy = false }
         do {
