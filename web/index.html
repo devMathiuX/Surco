@@ -3,12 +3,12 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Surco · Tus playlists, en tu compu</title>
-<meta name="description" content="Surco es un reproductor de música liviano, gratuito y de código abierto para Windows, macOS y Linux. Pegá el link de una playlist de Spotify o YouTube y escuchala.">
+<title>Surco · Tus playlists, donde estés</title>
+<meta name="description" content="Surco es un reproductor de música liviano, gratuito y de código abierto para Windows, macOS, Linux, Android y iPhone. Pegá el link de una playlist de Spotify o YouTube y escuchala.">
 <meta name="theme-color" content="#0d1016">
 <meta property="og:type" content="website">
-<meta property="og:title" content="Surco · Tus playlists, en tu compu">
-<meta property="og:description" content="Reproductor de música liviano y gratuito para Windows, macOS y Linux. Pegá el link de una playlist y escuchala.">
+<meta property="og:title" content="Surco · Tus playlists, donde estés">
+<meta property="og:description" content="Reproductor de música liviano y gratuito para Windows, macOS, Linux, Android y iPhone. Pegá el link de una playlist y escuchala.">
 <meta property="og:image" content="https://devmathiux.github.io/Surco/img/og.png">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="icon" type="image/png" href="favicon.png">
@@ -144,6 +144,13 @@ h1 {
   .vinyl { width: 60%; right: -10%; top: -22%; }
 }
 
+.phone.mini {
+  position: absolute; z-index: 2; right: -5%; bottom: 46px; width: 23%; max-width: 150px;
+  border-width: 4px; border-radius: 22px; transform: rotate(4deg);
+}
+@media (max-width: 900px) { .phone.mini { right: -2%; } }
+@media (max-width: 480px) { .phone.mini { border-width: 3px; border-radius: 14px; } }
+
 /* Selector de temas */
 .themes { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; margin-top: 22px; }
 .chip {
@@ -201,6 +208,31 @@ h2 { font-size: clamp(30px, 4vw, 44px); line-height: 1.1; letter-spacing: -.025e
 .gallery figcaption b { color: var(--text); font-weight: 600; }
 @media (max-width: 760px) { .gallery { grid-template-columns: 1fr; } }
 
+/* Teléfono */
+.phone-wrap { display: grid; grid-template-columns: 1fr 1.1fr; gap: 56px; align-items: center; }
+.ticks { list-style: none; padding: 0; margin: 26px 0 30px; display: grid; gap: 12px; }
+.ticks li { position: relative; padding-left: 30px; color: #b4bccb; }
+.ticks li b { color: var(--text); font-weight: 600; }
+.ticks li::before {
+  content: ""; position: absolute; left: 0; top: .3em; width: 18px; height: 18px; border-radius: 50%;
+  background: rgb(var(--accent-rgb) / .16) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23ffffff' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 12.5 4 4 8-9'/%3E%3C/svg%3E") center / 11px no-repeat;
+}
+.phones { position: relative; display: flex; justify-content: center; align-items: center; min-height: 520px; }
+.phone {
+  margin: 0; width: 34%; max-width: 230px; border-radius: 30px; overflow: hidden; border: 6px solid #1b2030;
+  background: #000; box-shadow: 0 40px 80px -30px rgb(0 0 0 / .85), 0 0 0 1px rgb(255 255 255 / .06);
+}
+.phone img { width: 100%; height: auto; aspect-ratio: 590 / 1283; }
+.phones[data-plat="android"] img[data-plat="ios"], .phones[data-plat="ios"] img[data-plat="android"] { display: none; }
+.phones .phone:nth-child(1) { transform: translateX(18%) rotate(-6deg) scale(.9); z-index: 1; }
+.phones .phone:nth-child(2) { position: relative; z-index: 2; }
+.phones .phone:nth-child(3) { transform: translateX(-18%) rotate(6deg) scale(.9); z-index: 1; }
+@media (max-width: 900px) {
+  .phone-wrap { grid-template-columns: 1fr; gap: 40px; }
+  .phones { min-height: 0; }
+}
+@media (max-width: 480px) { .phone { border-width: 4px; border-radius: 20px; } }
+
 /* Números */
 .stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 18px; }
 .stat { padding: 22px; border-radius: var(--radius); border: 1px solid var(--line); background: var(--bg-2); }
@@ -217,6 +249,7 @@ h2 { font-size: clamp(30px, 4vw, 44px); line-height: 1.1; letter-spacing: -.025e
 }
 .tab svg { width: 18px; height: 18px; }
 .tab[aria-selected="true"] { background: var(--panel); color: var(--text); box-shadow: 0 0 0 1px var(--line) inset; }
+@media (max-width: 680px) { .tabs { flex-wrap: wrap; justify-content: center; border-radius: 22px; width: auto; } }
 @media (max-width: 480px) { .tab { padding: 10px 12px; font-size: 14px; } .tab svg { display: none; } }
 .panel { max-width: 820px; margin: 0 auto; border: 1px solid var(--line); border-radius: 18px; background: var(--bg-2); padding: 30px; }
 .panel[hidden] { display: none; }
@@ -332,6 +365,7 @@ footer .legal { max-width: 70em; margin: 0; line-height: 1.6; font-size: 13px; }
     <nav>
       <a href="#como" data-i18n="nav.how">Cómo funciona</a>
       <a href="#funciones" data-i18n="nav.features">Funciones</a>
+      <a href="#telefono" data-i18n="nav.phone">Teléfono</a>
       <a href="#temas" data-i18n="nav.themes">Temas</a>
       <a href="#descargar" data-i18n="nav.download">Descargar</a>
     </nav>
@@ -352,12 +386,12 @@ footer .legal { max-width: 70em; margin: 0; line-height: 1.6; font-size: 13px; }
   <div class="wrap">
     <div>
       <a class="badge" id="badge" href="https://github.com/devMathiuX/Surco/releases/latest"><b data-ver>1.0</b><span data-i18n="hero.badge">Novedades de esta versión</span></a>
-      <h1 data-i18n-html="hero.title">Tus playlists,<br><span class="accent">en tu compu.</span></h1>
-      <p class="lead" data-i18n="hero.lead">Surco es un reproductor de música liviano y gratuito. Pegá el link de una playlist de Spotify o de YouTube y escuchala al toque, sin cuentas ni suscripciones.</p>
+      <h1 data-i18n-html="hero.title">Tus playlists,<br><span class="accent">donde estés.</span></h1>
+      <p class="lead" data-i18n="hero.lead">Surco es un reproductor de música liviano y gratuito para la compu y el teléfono. Pegá el link de una playlist de Spotify o de YouTube y escuchala al toque, sin suscripciones.</p>
       <div class="cta">
         <a class="btn btn-primary" id="dl-main" href="#descargar">
           <span id="dl-main-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m0 0 5-5m-5 5-5-5M5 21h14"/></svg></span>
-          <span><span id="dl-main-label" data-i18n="hero.download">Descargar gratis</span><small id="dl-main-sub" data-i18n="hero.platforms">Windows, macOS y Linux</small></span>
+          <span><span id="dl-main-label" data-i18n="hero.download">Descargar gratis</span><small id="dl-main-sub" data-i18n="hero.platforms">Windows, macOS, Linux, Android y iPhone</small></span>
         </a>
         <a class="btn btn-ghost" href="#descargar" id="dl-other" data-i18n="hero.other">Otros sistemas</a>
       </div>
@@ -365,6 +399,7 @@ footer .legal { max-width: 70em; margin: 0; line-height: 1.6; font-size: 13px; }
     </div>
     <div class="stage">
       <svg class="vinyl" aria-hidden="true"><use href="#disc"/></svg>
+      <figure class="phone mini" aria-hidden="true"><img src="img/ios-vidrio.jpg" width="590" height="1283" alt=""></figure>
       <div class="window">
         <div class="bar" aria-hidden="true"><i></i><i></i><i></i></div>
         <div class="shots" id="shots">
@@ -389,7 +424,7 @@ footer .legal { max-width: 70em; margin: 0; line-height: 1.6; font-size: 13px; }
     <div class="head center reveal">
       <p class="eyebrow" data-i18n="how.eyebrow">Cómo funciona</p>
       <h2 data-i18n="how.title">De link a música en segundos</h2>
-      <p class="sub" data-i18n="how.sub">Sin crear cuentas, sin configurar nada. Abrís Surco y listo.</p>
+      <p class="sub" data-i18n="how.sub">Sin registrarte ni configurar nada. Abrís Surco y listo.</p>
     </div>
     <div class="steps">
       <div class="step reveal">
@@ -403,7 +438,7 @@ footer .legal { max-width: 70em; margin: 0; line-height: 1.6; font-size: 13px; }
       </div>
       <div class="step reveal">
         <h3 data-i18n="how.3.t">Dale play</h3>
-        <p data-i18n="how.3.p">Escuchá sin cortes: la próxima canción se prepara mientras suena la actual. Tus playlists quedan guardadas en tu compu.</p>
+        <p data-i18n="how.3.p">Escuchá sin cortes: la próxima canción se prepara mientras suena la actual. Tus playlists quedan guardadas en tu equipo.</p>
       </div>
     </div>
   </div>
@@ -414,7 +449,7 @@ footer .legal { max-width: 70em; margin: 0; line-height: 1.6; font-size: 13px; }
     <div class="head reveal">
       <p class="eyebrow" data-i18n="feat.eyebrow">Funciones</p>
       <h2 data-i18n="feat.title">Todo lo que esperás de un reproductor</h2>
-      <p class="sub" data-i18n="feat.sub">Y nada de lo que sobra: sin publicidad, sin cuentas, sin rastreo.</p>
+      <p class="sub" data-i18n="feat.sub">Y nada de lo que sobra: sin publicidad, sin cuentas obligatorias, sin rastreo.</p>
     </div>
     <div class="features reveal">
       <div class="feature">
@@ -462,6 +497,21 @@ footer .legal { max-width: 70em; margin: 0; line-height: 1.6; font-size: 13px; }
         <h3 data-i18n="feat.update.t">Se actualiza solo</h3>
         <p data-i18n="feat.update.p">Te avisa cuando hay versión nueva y se instala con un clic.</p>
       </div>
+      <div class="feature">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M7 18a4.5 4.5 0 0 1-.6-9 6 6 0 0 1 11.4 1.5A3.8 3.8 0 0 1 17.5 18z"/><path d="m10 13.5 2-2 2 2M12 11.5V16"/></svg>
+        <h3 data-i18n="feat.sync.t">Cuenta opcional</h3>
+        <p data-i18n="feat.sync.p">Entrá con un código que te llega por mail, sin contraseña, y tus playlists, favoritas e historial aparecen en la compu y en el teléfono.</p>
+      </div>
+      <div class="feature">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 4v16M12 4v16M19 4v16"/><circle cx="5" cy="14" r="2" fill="currentColor"/><circle cx="12" cy="8" r="2" fill="currentColor"/><circle cx="19" cy="12" r="2" fill="currentColor"/></svg>
+        <h3 data-i18n="feat.eq.t">Ecualizador</h3>
+        <p data-i18n="feat.eq.p">Diez bandas y ajustes de fábrica para graves, voces, rock y más.</p>
+      </div>
+      <div class="feature">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20s-7.5-4.6-9-9.3C2 7.4 4.3 4.5 7.3 4.5c2 0 3.6 1.1 4.7 2.7 1.1-1.6 2.7-2.7 4.7-2.7 3 0 5.3 2.9 4.3 6.2-1.5 4.7-9 9.3-9 9.3z"/></svg>
+        <h3 data-i18n="feat.fav.t">Favoritas</h3>
+        <p data-i18n="feat.fav.p">Un toque en el corazón y la canción queda en tu playlist de favoritas.</p>
+      </div>
     </div>
   </div>
 </section>
@@ -493,13 +543,44 @@ footer .legal { max-width: 70em; margin: 0; line-height: 1.6; font-size: 13px; }
   </div>
 </section>
 
+<section id="telefono">
+  <div class="wrap phone-wrap">
+    <div class="reveal">
+      <p class="eyebrow" data-i18n="phone.eyebrow">En el teléfono</p>
+      <h2 data-i18n="phone.title">También en Android y iPhone</h2>
+      <p class="sub" data-i18n="phone.sub">Una app nativa para cada teléfono, con el mismo núcleo que la de la compu. Gratis y fuera de las tiendas.</p>
+      <ul class="ticks">
+        <li data-i18n-html="phone.1"><b>Sigue sonando</b> con la pantalla bloqueada, con los controles del sistema.</li>
+        <li data-i18n-html="phone.2"><b>Lo mismo que en la compu:</b> importar playlists, buscador, radio, recomendaciones, ecualizador y temas.</li>
+        <li data-i18n-html="phone.3"><b>Con tu cuenta</b>, tus playlists y favoritas de la compu aparecen solas en el teléfono, y al revés.</li>
+        <li data-i18n-html="phone.4"><b>Sin instalar nada más:</b> en el teléfono no hacen falta yt-dlp ni deno.</li>
+      </ul>
+      <div class="cta">
+        <a class="btn btn-ghost" href="#descargar" data-pick="android"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M17.6 9.5 19.4 6.4a.4.4 0 0 0-.7-.4l-1.8 3.1A11 11 0 0 0 12 8c-1.8 0-3.4.4-4.9 1.1L5.3 6a.4.4 0 0 0-.7.4l1.8 3.1A9.8 9.8 0 0 0 1.5 17h21a9.8 9.8 0 0 0-4.9-7.5M7 14.3a1 1 0 1 1 0-2 1 1 0 0 1 0 2m10 0a1 1 0 1 1 0-2 1 1 0 0 1 0 2"/></svg>Android</a>
+        <a class="btn btn-ghost" href="#descargar" data-pick="ios"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="2" width="12" height="20" rx="3"/><path d="M11 18h2"/></svg>iPhone</a>
+      </div>
+    </div>
+    <div class="reveal">
+      <div class="phones" id="phones" data-plat="android">
+        <figure class="phone"><img data-plat="android" src="img/android-biblioteca.jpg" width="590" height="1283" loading="lazy" alt="Biblioteca en Android" data-i18n-alt="alt.android.lib"><img data-plat="ios" src="img/ios-playlist.jpg" width="590" height="1283" loading="lazy" alt="Una playlist abierta en el iPhone" data-i18n-alt="alt.phone.list"></figure>
+        <figure class="phone"><img data-plat="android" src="img/android-inicio.jpg" width="590" height="1283" loading="lazy" alt="Pantalla de inicio en Android" data-i18n-alt="alt.android.home"><img data-plat="ios" src="img/ios-inicio.jpg" width="590" height="1283" loading="lazy" alt="Pantalla de inicio en el iPhone" data-i18n-alt="alt.phone.home"></figure>
+        <figure class="phone"><img data-plat="android" src="img/android-busqueda.jpg" width="590" height="1283" loading="lazy" alt="Buscador en Android" data-i18n-alt="alt.android.search"><img data-plat="ios" src="img/ios-busqueda.jpg" width="590" height="1283" loading="lazy" alt="Buscador en el iPhone" data-i18n-alt="alt.phone.search"></figure>
+      </div>
+      <div class="themes" role="group" aria-label="Teléfono">
+        <button type="button" class="chip" data-show="android" aria-pressed="true">Android</button>
+        <button type="button" class="chip" data-show="ios" aria-pressed="false">iPhone</button>
+      </div>
+    </div>
+  </div>
+</section>
+
 <section id="numeros" style="padding-top:24px">
   <div class="wrap">
     <div class="stats reveal">
-      <div class="stat"><b>~15 MB</b><span data-i18n="stat.size">de descarga</span></div>
+      <div class="stat"><b>~15 MB</b><span data-i18n="stat.size">de descarga en la compu</span></div>
       <div class="stat"><b>&lt; 80 MB</b><span data-i18n="stat.ram">de memoria, con playlists enormes</span></div>
-      <div class="stat"><b>3</b><span data-i18n="stat.os">sistemas: Windows, macOS y Linux</span></div>
-      <div class="stat"><b>0</b><span data-i18n="stat.zero">cuentas, publicidades y suscripciones</span></div>
+      <div class="stat"><b>5</b><span data-i18n="stat.os">sistemas: Windows, macOS, Linux, Android y iPhone</span></div>
+      <div class="stat"><b>0</b><span data-i18n="stat.zero">publicidades y suscripciones</span></div>
     </div>
   </div>
 </section>
@@ -609,7 +690,8 @@ footer .legal { max-width: 70em; margin: 0; line-height: 1.6; font-size: 13px; }
       <ol class="howto">
         <li data-i18n="dl.android.1">Bajá el APK desde el teléfono y abrilo.</li>
         <li data-i18n-html="dl.android.2">Si Android pregunta, permití <b>instalar apps de origen desconocido</b> para el navegador.</li>
-        <li data-i18n-html="dl.android.3">Para que se actualice solo, agregá <code>github.com/devMathiuX/Surco</code> en <a href="https://obtainium.imranr.dev/">Obtainium</a>.</li>
+        <li data-i18n-html="dl.android.3">Para que se actualice solo, agregá <code>github.com/devMathiuX/Surco</code> en <a href="https://obtainium.imranr.dev/">Obtainium</a>. Si no, Surco te avisa cuando hay versión nueva.</li>
+        <li data-i18n-html="dl.android.4">En <b>Ajustes › Cuenta</b> entrás con el mismo mail que en la compu y aparecen tus playlists.</li>
       </ol>
     </div>
 
@@ -624,7 +706,9 @@ footer .legal { max-width: 70em; margin: 0; line-height: 1.6; font-size: 13px; }
       <div class="cmd url"><pre><code>https://devmathiux.github.io/Surco/sidestore.json</code></pre><button type="button" class="copy" aria-label="Copiar"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg></button></div>
       <ol class="howto" start="3">
         <li data-i18n-html="dl.ios.3">Instalá <b>Surco</b> desde esa fuente. SideStore lo renueva solo cada 7 días y te avisa cuando hay una versión nueva.</li>
+        <li data-i18n-html="dl.ios.4">En <b>Ajustes › Cuenta</b> entrás con el mismo mail que en la compu y aparecen tus playlists.</li>
       </ol>
+      <p class="note" data-i18n-html="dl.ios.note">Con una cuenta gratuita de Apple, SideStore puede tener hasta 3 apps propias y necesita renovarlas cada 7 días (lo hace solo con wifi). Si pasan más de 7 días sin renovar, Surco no abre hasta que la renovás: tus datos no se pierden.</p>
       <div class="or" data-i18n="dl.or">o bajá el archivo</div>
       <div class="files">
         <a class="file main" data-asset="ipa" href="https://github.com/devMathiuX/Surco/releases/latest">
@@ -634,7 +718,7 @@ footer .legal { max-width: 70em; margin: 0; line-height: 1.6; font-size: 13px; }
       </div>
     </div>
 
-    <p class="note" style="max-width:820px;margin:22px auto 0" data-i18n-html="dl.tools"><b>Primer arranque:</b> Surco usa dos programas gratuitos, <b>yt-dlp</b> y <b>deno</b>. Si te faltan, la app te ofrece bajarlos de sus páginas oficiales con un botón y después los mantiene al día.</p>
+    <p class="note" id="dl-tools" style="max-width:820px;margin:22px auto 0" data-i18n-html="dl.tools"><b>Primer arranque en la compu:</b> Surco usa dos programas gratuitos, <b>yt-dlp</b> y <b>deno</b>. Si te faltan, la app te ofrece bajarlos de sus páginas oficiales con un botón y después los mantiene al día.</p>
     <p class="all"><a href="https://github.com/devMathiuX/Surco/releases" data-i18n="dl.all">Todas las versiones y notas de cambios</a></p>
   </div>
 </section>
@@ -648,14 +732,14 @@ footer .legal { max-width: 70em; margin: 0; line-height: 1.6; font-size: 13px; }
     <div class="faq reveal">
       <details>
         <summary data-i18n="faq.1.q">¿Necesito Spotify Premium o alguna cuenta?</summary>
-        <p data-i18n="faq.1.a">No. Surco lee la lista de canciones de playlists públicas y busca cada una en YouTube. No hace falta iniciar sesión en ningún servicio.</p>
+        <p data-i18n="faq.1.a">No. Surco lee la lista de canciones de playlists públicas y busca cada una en YouTube. No hace falta iniciar sesión en ningún servicio. La cuenta de Surco es opcional y sirve solo para tener lo mismo en todos tus equipos.</p>
       </details>
       <details>
         <summary data-i18n="faq.2.q">¿Es gratis de verdad?</summary>
         <p data-i18n="faq.2.a">Sí. Es software libre bajo licencia MIT: sin publicidad, sin versión paga y con el código a la vista en GitHub.</p>
       </details>
       <details>
-        <summary data-i18n="faq.3.q">¿Guarda la música en mi compu?</summary>
+        <summary data-i18n="faq.3.q">¿Guarda la música en mi compu o en el teléfono?</summary>
         <p data-i18n="faq.3.a">No. Surco reproduce en streaming. Precarga un poco de la próxima canción para que no haya cortes, y esa precarga se borra al cerrar la app. Lo que sí queda guardado son tus playlists, los videos que elegiste y tus ajustes.</p>
       </details>
       <details>
@@ -664,7 +748,15 @@ footer .legal { max-width: 70em; margin: 0; line-height: 1.6; font-size: 13px; }
       </details>
       <details>
         <summary data-i18n="faq.5.q">¿Cómo lo actualizo?</summary>
-        <p data-i18n="faq.5.a">Surco te avisa cuando sale una versión nueva y la instala con un clic. Si lo instalaste con apt, se actualiza junto con el resto del sistema.</p>
+        <p data-i18n="faq.5.a">Surco te avisa cuando sale una versión nueva y la instala con un clic. Si lo instalaste con apt, se actualiza junto con el resto del sistema. En Android podés usar Obtainium, y en iPhone te avisa SideStore.</p>
+      </details>
+      <details>
+        <summary data-i18n="faq.6.q">¿Cómo paso mis playlists de la compu al teléfono?</summary>
+        <p data-i18n="faq.6.a">Entrá con el mismo mail en Ajustes › Cuenta, en la compu y en el teléfono. Te llega un código por mail, sin contraseña. Tus playlists, favoritas, historial y gustos (tema, idioma, ecualizador) se sincronizan solos. El audio nunca se sube.</p>
+      </details>
+      <details>
+        <summary data-i18n="faq.7.q">¿Por qué no está en Google Play ni en la App Store?</summary>
+        <p data-i18n="faq.7.a">Publicar en las tiendas cuesta plata y tiene reglas que Surco no cumpliría. Por eso se instala por fuera: en Android, con el APK; en iPhone, con SideStore, que firma la app con tu propia cuenta de Apple.</p>
       </details>
     </div>
   </div>
@@ -695,11 +787,11 @@ footer .legal { max-width: 70em; margin: 0; line-height: 1.6; font-size: 13px; }
 
   /* ---------- Textos en inglés (el HTML trae el español) ---------- */
   var EN = {
-    "nav.how": "How it works", "nav.features": "Features", "nav.themes": "Themes", "nav.download": "Download",
+    "nav.how": "How it works", "nav.features": "Features", "nav.phone": "Phone", "nav.themes": "Themes", "nav.download": "Download",
     "hero.badge": "What's new in this version",
-    "hero.title": "Your playlists,<br><span class=\"accent\">on your computer.</span>",
-    "hero.lead": "Surco is a light, free music player. Paste a Spotify or YouTube playlist link and start listening right away, no accounts or subscriptions.",
-    "hero.download": "Download for free", "hero.platforms": "Windows, macOS and Linux", "hero.other": "Other systems",
+    "hero.title": "Your playlists,<br><span class=\"accent\">wherever you are.</span>",
+    "hero.lead": "Surco is a light, free music player for your computer and your phone. Paste a Spotify or YouTube playlist link and start listening right away, no subscriptions.",
+    "hero.download": "Download for free", "hero.platforms": "Windows, macOS, Linux, Android and iPhone", "hero.other": "Other systems",
     "hero.note": "Free and <a href=\"https://github.com/devMathiuX/Surco\">open source</a> (MIT). No ads.",
     "theme.dark": "Dark", "theme.glass": "Glass", "theme.glow": "Glow", "theme.brutal": "Brutal",
     "alt.dark": "Surco with a playlist open, Dark theme", "alt.glass": "Surco with the Glass theme", "alt.glow": "Surco with the Glow theme", "alt.brutal": "Surco with the Brutal theme",
@@ -707,8 +799,8 @@ footer .legal { max-width: 70em; margin: 0; line-height: 1.6; font-size: 13px; }
     "how.eyebrow": "How it works", "how.title": "From link to music in seconds", "how.sub": "No sign-ups, nothing to configure. Open Surco and you're set.",
     "how.1.t": "Paste the link", "how.1.p": "Copy a Spotify, YouTube or YouTube Music playlist link and paste it into Surco. You can also import a CSV.",
     "how.2.t": "Surco builds it", "how.2.p": "It brings in titles and covers and finds each song on YouTube. If it picked the wrong version, choose another in one click.",
-    "how.3.t": "Hit play", "how.3.p": "Gapless listening: the next song gets ready while the current one plays. Your playlists stay saved on your computer.",
-    "feat.eyebrow": "Features", "feat.title": "Everything you expect from a player", "feat.sub": "And nothing you don't: no ads, no accounts, no tracking.",
+    "how.3.t": "Hit play", "how.3.p": "Gapless listening: the next song gets ready while the current one plays. Your playlists stay saved on your device.",
+    "feat.eyebrow": "Features", "feat.title": "Everything you expect from a player", "feat.sub": "And nothing you don't: no ads, no required accounts, no tracking.",
     "feat.search.t": "Instant search", "feat.search.p": "YouTube songs, artists and playlists, with results as you type.",
     "feat.lists.t": "Your playlists", "feat.lists.p": "Make your own, add songs from anywhere and reorder them by dragging.",
     "feat.radio.t": "Radio and endless music", "feat.radio.p": "Start a radio of similar songs, or let the queue fill itself.",
@@ -718,12 +810,23 @@ footer .legal { max-width: 70em; margin: 0; line-height: 1.6; font-size: 13px; }
     "feat.themes.t": "Themes your way", "feat.themes.p": "Dark, light, Glass, Glow, Brutal, or your own with two colors.",
     "feat.light.t": "Truly light", "feat.light.p": "Built in Rust: opens fast, weighs about 15 MB and uses little memory.",
     "feat.update.t": "Updates itself", "feat.update.p": "It tells you when a new version is out and installs it in one click.",
+    "feat.sync.t": "Optional account", "feat.sync.p": "Sign in with a code sent to your email, no password, and your playlists, favorites and history show up on your computer and your phone.",
+    "feat.eq.t": "Equalizer", "feat.eq.p": "Ten bands and presets for bass, vocals, rock and more.",
+    "feat.fav.t": "Favorites", "feat.fav.p": "One tap on the heart and the song lands in your favorites playlist.",
+    "phone.eyebrow": "On your phone", "phone.title": "Also on Android and iPhone",
+    "phone.sub": "A native app for each phone, built on the same core as the desktop app. Free and outside the stores.",
+    "phone.1": "<b>Keeps playing</b> with the screen locked, with the system's controls.",
+    "phone.2": "<b>Same as on your computer:</b> playlist import, search, radio, recommendations, equalizer and themes.",
+    "phone.3": "<b>With your account</b>, your playlists and favorites from your computer show up on your phone, and the other way around.",
+    "phone.4": "<b>Nothing else to install:</b> the phone doesn't need yt-dlp or deno.",
+    "alt.android.lib": "Library on Android", "alt.android.home": "Home screen on Android", "alt.android.search": "Search on Android",
+    "alt.phone.list": "A playlist open on iPhone", "alt.phone.home": "Home screen on iPhone", "alt.phone.search": "Search on iPhone",
     "shots.eyebrow": "Inside", "shots.title": "Simple from minute one",
     "shots.welcome": "<b>Welcome.</b> Pick a language and theme, then paste your first playlist.",
     "shots.home": "<b>Home.</b> Your playlists and what you played last, at hand.",
     "shots.search": "<b>Search.</b> Find any song, artist or playlist.",
     "shots.settings": "<b>Settings.</b> Theme, language, interface size and more.",
-    "stat.size": "download", "stat.ram": "of memory, even with huge playlists", "stat.os": "systems: Windows, macOS and Linux", "stat.zero": "accounts, ads and subscriptions",
+    "stat.size": "download on desktop", "stat.ram": "of memory, even with huge playlists", "stat.os": "systems: Windows, macOS, Linux, Android and iPhone", "stat.zero": "ads and subscriptions",
     "dl.eyebrow": "Download", "dl.title": "Get Surco for free", "dl.version": "Version", "dl.sub": "Pick your system. We've already selected the one you're using.",
     "dl.win.req": "Windows 10 or 11, 64-bit.", "dl.win.setup": "Installer", "dl.win.zip": "Portable, no install",
     "dl.win.1": "Open the installer. It doesn't ask for admin rights.",
@@ -738,14 +841,16 @@ footer .legal { max-width: 70em; margin: 0; line-height: 1.6; font-size: 13px; }
     "dl.linux.after": "It updates with <code>sudo apt upgrade</code>. <a href=\"apt/\">Manual repository setup</a>.",
     "dl.or": "or download the file",
     "dl.linux.deb": ".deb package (Ubuntu, Debian and derivatives)", "dl.linux.appimage": "AppImage (any distro)", "dl.linux.targz": "Portable (.tar.gz)",
-    "dl.tools": "<b>First launch:</b> Surco uses two free programs, <b>yt-dlp</b> and <b>deno</b>. If they're missing, the app offers to download them from their official sites with one button and keeps them up to date.",
+    "dl.tools": "<b>First launch on desktop:</b> Surco uses two free programs, <b>yt-dlp</b> and <b>deno</b>. If they're missing, the app offers to download them from their official sites with one button and keeps them up to date.",
     "dl.all": "All versions and release notes",
     "faq.eyebrow": "Questions", "faq.title": "Frequently asked",
-    "faq.1.q": "Do I need Spotify Premium or any account?", "faq.1.a": "No. Surco reads the song list of public playlists and finds each song on YouTube. You don't need to sign in to any service.",
+    "faq.1.q": "Do I need Spotify Premium or any account?", "faq.1.a": "No. Surco reads the song list of public playlists and finds each song on YouTube. You don't need to sign in to any service. A Surco account is optional and only keeps your stuff the same on all your devices.",
     "faq.2.q": "Is it really free?", "faq.2.a": "Yes. It's free software under the MIT license: no ads, no paid tier, and the code is open on GitHub.",
-    "faq.3.q": "Does it store music on my computer?", "faq.3.a": "No. Surco streams. It preloads a bit of the next song so there are no gaps, and that preload is wiped when you close the app. What does stay saved are your playlists, the videos you picked and your settings.",
+    "faq.3.q": "Does it store music on my computer or phone?", "faq.3.a": "No. Surco streams. It preloads a bit of the next song so there are no gaps, and that preload is wiped when you close the app. What does stay saved are your playlists, the videos you picked and your settings.",
     "faq.4.q": "Windows or macOS says the app isn't safe. Why?", "faq.4.a": "Because Surco isn't signed with a paid Microsoft or Apple certificate. The steps in the Download section show how to open it anyway. The code is public and every version is built on GitHub Actions.",
-    "faq.5.q": "How do I update it?", "faq.5.a": "Surco tells you when a new version is out and installs it in one click. If you installed it with apt, it updates with the rest of your system.",
+    "faq.5.q": "How do I update it?", "faq.5.a": "Surco tells you when a new version is out and installs it in one click. If you installed it with apt, it updates with the rest of your system. On Android you can use Obtainium, and on iPhone SideStore lets you know.",
+    "faq.6.q": "How do I get my playlists from my computer to my phone?", "faq.6.a": "Sign in with the same email under Settings › Account on both. You get a code by email, no password. Your playlists, favorites, history and preferences (theme, language, equalizer) sync on their own. Audio is never uploaded.",
+    "faq.7.q": "Why isn't it on Google Play or the App Store?", "faq.7.a": "Publishing on the stores costs money and comes with rules Surco wouldn't meet. So you install it outside them: on Android with the APK, on iPhone with SideStore, which signs the app with your own Apple account.",
     "foot.releases": "Releases", "foot.issues": "Report a problem", "foot.apt": "APT repository", "foot.license": "MIT license",
     "foot.legal": "Surco is not affiliated with, associated with or endorsed by YouTube, Google or Spotify. YouTube, YouTube Music and Spotify are trademarks of their respective owners and are named only to indicate which services Surco works with. Use of content from those platforms is each user's responsibility and subject to their terms of service. Surco does not host or redistribute content.",
     "os.windows": "Download for Windows", "os.mac": "Download for macOS", "os.linux": "Download for Linux",
@@ -754,13 +859,16 @@ footer .legal { max-width: 70em; margin: 0; line-height: 1.6; font-size: 13px; }
     "dl.android.req": "Android 8.0 or newer. Free, outside Google Play.", "dl.android.apk": "APK for almost every phone", "dl.android.all": "Universal APK (tablets and older phones)",
     "dl.android.1": "Download the APK on your phone and open it.",
     "dl.android.2": "If Android asks, allow your browser to <b>install unknown apps</b>.",
-    "dl.android.3": "To get updates automatically, add <code>github.com/devMathiuX/Surco</code> in <a href=\"https://obtainium.imranr.dev/\">Obtainium</a>.",
+    "dl.android.3": "To get updates automatically, add <code>github.com/devMathiuX/Surco</code> in <a href=\"https://obtainium.imranr.dev/\">Obtainium</a>. Otherwise Surco tells you when a new version is out.",
+    "dl.android.4": "Under <b>Settings › Account</b>, sign in with the same email as on your computer and your playlists show up.",
     "os.ios": "Get it for iPhone", "os.ios.sub": "iOS 17+ · with SideStore",
     "dl.ios.req": "iOS 17 or newer. Free, outside the App Store: install it with SideStore and your Apple account.",
     "dl.ios.1": "Install <a href=\"https://sidestore.io\">SideStore</a> by following its guide. You need a computer only that one time.",
     "dl.ios.2": "In SideStore, go to <b>Sources</b>, tap <b>+</b> and paste this address:",
     "dl.ios.3": "Install <b>Surco</b> from that source. SideStore refreshes it every 7 days and tells you when a new version is out.",
     "dl.ios.ipa": "IPA for SideStore, AltStore or Xcode",
+    "dl.ios.4": "Under <b>Settings › Account</b>, sign in with the same email as on your computer and your playlists show up.",
+    "dl.ios.note": "With a free Apple account, SideStore can hold up to 3 of your own apps and must refresh them every 7 days (it does it by itself over Wi-Fi). If more than 7 days pass without a refresh, Surco won't open until you refresh it: your data isn't lost.",
     "copy": "Copy", "copied": "Copied"
   };
   var ES = {
@@ -880,6 +988,8 @@ footer .legal { max-width: 70em; margin: 0; line-height: 1.6; font-size: 13px; }
       document.getElementById(tb.getAttribute("aria-controls")).hidden = !on;
       if (on && focus) tb.focus();
     });
+    // yt-dlp y deno solo hacen falta en la compu.
+    document.getElementById("dl-tools").hidden = name === "android" || name === "ios";
   }
   tabs.forEach(function (tb, i) {
     tb.addEventListener("click", function () { selectTab(tb.dataset.os); });
@@ -890,6 +1000,23 @@ footer .legal { max-width: 70em; margin: 0; line-height: 1.6; font-size: 13px; }
   });
   // Android e iPhone recién cuando se sabe que el release trae el APK o el IPA (applyRelease).
   selectTab(os && os !== "android" && os !== "ios" ? os : "windows");
+
+  // Los botones de la sección del teléfono abren su pestaña (si el release trae el archivo).
+  document.querySelectorAll("[data-pick]").forEach(function (a) {
+    a.addEventListener("click", function () {
+      var tb = document.getElementById("tab-" + a.dataset.pick);
+      if (tb && !tb.hidden) selectTab(a.dataset.pick);
+    });
+  });
+
+  // Capturas del teléfono: Android o iPhone (de entrada, el del visitante).
+  var phoneChips = document.querySelectorAll("[data-show]");
+  function showPhone(plat) {
+    document.getElementById("phones").dataset.plat = plat;
+    phoneChips.forEach(function (c) { c.setAttribute("aria-pressed", String(c.dataset.show === plat)); });
+  }
+  phoneChips.forEach(function (c) { c.addEventListener("click", function () { showPhone(c.dataset.show); }); });
+  if (os === "ios") showPhone("ios");
 
   /* ---------- Copiar comandos ---------- */
   document.querySelectorAll(".copy").forEach(function (b) {
@@ -922,7 +1049,7 @@ footer .legal { max-width: 70em; margin: 0; line-height: 1.6; font-size: 13px; }
     document.querySelectorAll(".stop-mid").forEach(function (s) { s.setAttribute("stop-color", hex(rgb)); });
     document.querySelectorAll(".stroke-light").forEach(function (s) { s.setAttribute("stroke", hex(light)); });
   }
-  var chips = document.querySelectorAll(".chip");
+  var chips = document.querySelectorAll(".chip[data-theme]");
   function setTheme(chip) {
     chips.forEach(function (c) { c.setAttribute("aria-pressed", String(c === chip)); });
     document.querySelectorAll("[data-theme-shot]").forEach(function (img) {
