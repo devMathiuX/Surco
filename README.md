@@ -1,10 +1,14 @@
 # Surco
 
-Surco es un reproductor de música para la computadora, liviano y gratuito. Pegás el link de una playlist de Spotify o de YouTube y Surco la reproduce buscando cada canción en YouTube. No hace falta cuenta de Spotify Premium ni de ningún otro servicio.
+Surco es un reproductor de música liviano y gratuito, para la computadora y el teléfono. Pegás el link de una playlist de Spotify o de YouTube y Surco la reproduce buscando cada canción en YouTube. No hace falta cuenta de Spotify Premium ni de ningún otro servicio.
 
-Funciona en **Linux**, **Windows** y **macOS** (Intel y Apple Silicon).
+Funciona en **Windows**, **macOS** (Intel y Apple Silicon), **Linux**, **Android** y **iPhone**. Con una cuenta opcional, tus playlists y favoritas aparecen en todos tus equipos.
+
+**Descargas e instrucciones: [devmathiux.github.io/Surco](https://devmathiux.github.io/Surco)** (o seguí leyendo).
 
 ![Surco con una playlist abierta](docs/biblioteca.png)
+
+![Surco en el iPhone: inicio, una playlist, el buscador y el tema Vidrio](docs/telefono.png)
 
 ## Qué podés hacer
 
@@ -23,11 +27,25 @@ Funciona en **Linux**, **Windows** y **macOS** (Intel y Apple Silicon).
 - **Ecualizar** el sonido con 10 bandas y ajustes de fábrica (graves, agudos, voces, rock, pop, electrónica, acústica) en Ajustes.
 - **Español o inglés**: elegí el idioma en los ajustes (de entrada usa el de tu computadora).
 - **Favoritas**: el corazón de la barra de abajo (o del menú de una canción) la suma a tu playlist de favoritas.
-- **Cuenta opcional** para tener tus playlists, favoritas, historial y gustos en tus otros equipos. Sin cuenta, todo funciona igual.
+- **Cuenta opcional** para tener tus playlists, favoritas, historial y gustos en tus otros equipos. Entrás con un código que te llega por mail, sin contraseña. Sin cuenta, todo funciona igual.
+- **Llevarlo en el teléfono**: hay app para Android y para iPhone, que sigue sonando con la pantalla bloqueada y se maneja desde los controles del sistema.
 
-Todo lo que importás queda guardado en tu computadora: playlists, videos elegidos, historial y ajustes. La pantalla de **Inicio** te muestra tus playlists y lo último que escuchaste.
+Todo lo que importás queda guardado en tu equipo: playlists, videos elegidos, historial y ajustes. La pantalla de **Inicio** te muestra tus playlists y lo último que escuchaste.
 
 ## Instalación
+
+Surco es gratis en todas las plataformas. Elegí la tuya:
+
+| Dónde | Cómo |
+|---|---|
+| Ubuntu, Debian y derivadas | [Una sola línea en la terminal](#ubuntu-debian-y-derivadas-una-sola-línea), y se actualiza con el sistema |
+| Windows 10 u 11 | [Instalador `.exe`](#1-descargar-surco) o versión portable |
+| macOS 11 o más nuevo | [Imagen `.dmg`](#1-descargar-surco) (Intel y Apple Silicon) |
+| Cualquier otro Linux | [AppImage](#1-descargar-surco) |
+| Android 8.0 o más nuevo | [APK](#android), fuera de Google Play |
+| iPhone con iOS 17 o más nuevo | [SideStore](#iphone), fuera de la App Store |
+
+En la computadora, además, Surco usa **yt-dlp** y **deno** ([paso 3](#3-instalar-yt-dlp-y-deno)); los baja solo con un botón. En el teléfono no hacen falta.
 
 ### Ubuntu, Debian y derivadas: una sola línea
 
@@ -134,23 +152,47 @@ Después cerrá y volvé a abrir Surco. Si ya tenés `node` o `bun` instalados, 
 
 ### Android
 
-Surco también está para el teléfono, gratis y fuera de Google Play. En la página del [último release](https://github.com/devMathiuX/Surco/releases/latest) bajá desde el teléfono **Surco-…-android-arm64.apk** (sirve para casi todos los teléfonos; para tablets o teléfonos muy viejos, el **universal**) y abrilo. Si Android pregunta, permití **instalar apps de origen desconocido** para el navegador. Hace falta Android 8.0 o más nuevo.
+App nativa para Android 8.0 o más nuevo, gratis y fuera de Google Play.
 
-Para que se actualice solo, agregá `github.com/devMathiuX/Surco` en [Obtainium](https://obtainium.imranr.dev/). En el teléfono no hacen falta yt-dlp ni deno. Con la misma cuenta (Ajustes > Cuenta, con el código que llega por mail) ves tus playlists, favoritas e historial de la computadora.
+1. Desde el teléfono, entrá a la [página de Surco](https://devmathiux.github.io/Surco/#descargar) o al [último release](https://github.com/devMathiuX/Surco/releases/latest) y bajá **Surco-…-android-arm64.apk**. Sirve para casi todos los teléfonos; para tablets o teléfonos muy viejos está el **…-android-universal.apk**.
+2. Abrí el archivo. Si Android pregunta, permití **instalar apps de origen desconocido** para el navegador y volvé atrás.
+3. Tocá **Instalar**. Si Google Play Protect avisa que no conoce la app, tocá **Más detalles > Instalar de todas formas**: avisa porque Surco no está en Google Play.
+
+**Actualizaciones:** al abrir Surco, si hay una versión nueva, te avisa. Si preferís que se actualice sola, agregá `github.com/devMathiuX/Surco` en [Obtainium](https://obtainium.imranr.dev/).
 
 ### iPhone
 
-También hay app para iPhone (iOS 17 o más), gratis y fuera de la App Store. Se instala con [SideStore](https://sidestore.io), que la firma con tu cuenta de Apple:
+App nativa para iPhone con iOS 17 o más nuevo, gratis y fuera de la App Store. Se instala con [SideStore](https://sidestore.io), que firma la app con tu propia cuenta de Apple (alcanza con la gratuita):
 
-1. Instalá SideStore siguiendo su guía (hace falta una computadora solo esa vez).
-2. En SideStore, entrá a **Fuentes**, tocá **+** y pegá `https://devmathiux.github.io/Surco/sidestore.json`.
-3. Instalá **Surco** desde esa fuente. SideStore la renueva sola cada 7 días y te avisa cuando hay una versión nueva.
+1. Instalá SideStore siguiendo [su guía](https://docs.sidestore.io). Hace falta una computadora (Windows, Mac o Linux) solo esa vez.
+2. En SideStore, entrá a **Fuentes**, tocá **+** y pegá esta dirección:
 
-El IPA también está en cada [release](https://github.com/devMathiuX/Surco/releases/latest) (**Surco-…-ios.ipa**), para AltStore o Xcode. La cuenta funciona igual que en Android.
+   ```
+   https://devmathiux.github.io/Surco/sidestore.json
+   ```
+
+3. Instalá **Surco** desde esa fuente.
+
+**Actualizaciones:** SideStore te avisa cuando hay una versión nueva y la instalás desde ahí.
+
+**Cada 7 días:** con una cuenta gratuita de Apple, las apps instaladas así duran 7 días y SideStore las renueva solo (con wifi). Si pasan más de 7 días sin renovar, Surco no abre: abrí SideStore y tocá **Renovar**. Tus datos no se pierden. La cuenta gratuita permite hasta 3 apps instaladas así.
+
+El IPA también está en cada [release](https://github.com/devMathiuX/Surco/releases/latest) (**Surco-…-ios.ipa**), para instalarlo con AltStore, Sideloadly o Xcode.
 
 ## Cómo se usa
 
 ![Inicio](docs/inicio.png)
+
+### En el teléfono
+
+La app del teléfono tiene tres pestañas abajo: **Inicio** (tus playlists, lo último que escuchaste y recomendadas), **Buscar** y **Biblioteca**.
+
+- **Importar:** en **Biblioteca**, pegá el link de una playlist de Spotify, YouTube o YouTube Music y tocá **Importar playlist**.
+- **Escuchar:** tocá una canción. La barra de abajo muestra lo que suena; tocala para abrir el reproductor grande, con aleatorio, repetir, favorita y la cola.
+- **Con la pantalla bloqueada** sigue sonando, y se maneja desde la pantalla de bloqueo, los auriculares o el centro de control.
+- **Ajustes** (el engranaje del Inicio): tema, color de acento, idioma, ecualizador, seguir con canciones parecidas y tu cuenta.
+
+Lo demás funciona como en la computadora: recomendaciones al final de cada playlist, radio, favoritas y tus propias playlists. Lo que sigue en esta guía (atajos, bandeja, precarga, tamaño de la interfaz) es de la versión para computadora.
 
 ### Importar una playlist
 
@@ -193,7 +235,9 @@ Al abrir Surco, la última canción que escuchaste queda cargada en pausa, en el
 
 ### Cuenta y sincronización
 
-En **Ajustes > Cuenta** escribí tu mail y tocá **Mandarme un código**. Te llega un mail: abrí el link en la misma computadora donde está Surco (o, si el mail trae un código, escribilo en Surco) y listo. No hay contraseña.
+En **Ajustes > Cuenta** escribí tu mail y tocá **Mandarme un código**. Te llega un mail con un código: escribilo en Surco y listo (en la computadora también sirve abrir el link del mail). No hay contraseña.
+
+Usá el mismo mail en la computadora y en el teléfono: lo que hagas en uno aparece en el otro (puede tardar unos minutos, o al volver a abrir la app).
 
 Con la cuenta abierta, Surco sube solo tus playlists (y las favoritas), los videos que elegiste a mano, el historial y los ajustes de gusto (tema, colores, idioma, ecualizador, reproducción automática). Las cosas propias de cada equipo, como el tamaño de la interfaz o la precarga, no viajan, y el audio nunca se sube. Si cambiás algo en dos equipos a la vez, queda lo último que se cambió.
 
@@ -292,6 +336,12 @@ Pasa si Spotify no respondió a la lectura completa. Esperá un rato y volvé a 
 **Algunas playlists de Spotify no se importan**
 Las playlists privadas y los mixes personales (como "Daily Mix" o "Descubrimiento semanal") no se pueden leer sin tu cuenta. Copiá las canciones a una playlist pública tuya y probá con esa, o usá Exportify.
 
+**En el iPhone, Surco no abre**
+Seguramente pasaron más de 7 días sin que SideStore la renueve. Abrí SideStore, tocá **Renovar** y abrí Surco de nuevo. Tus datos siguen ahí.
+
+**En el teléfono aparece "YouTube bloqueó la consulta desde esta red"**
+YouTube a veces pide "confirmar que no sos un bot" desde algunas redes. Probá con datos móviles en vez de wifi (o al revés), o sin VPN.
+
 **En Windows o macOS aparece un aviso de seguridad al abrir**
 Es normal, porque Surco no está firmado con un certificado pago. Ver los pasos de [instalación](#2-instalarlo).
 
@@ -305,10 +355,18 @@ Es normal, porque Surco no está firmado con un certificado pago. Ver los pasos 
 
 Ahí están la biblioteca (`surco.db`), la sesión de la cuenta si entraste (`cuenta.json`), yt-dlp si lo bajó Surco, y la carpeta `logs` con los registros de los últimos 7 días. Si reportás un problema, adjuntá el log del día.
 
+En el teléfono, los datos quedan dentro de la app y se borran si la desinstalás. Si tenés cuenta, al volver a entrar se recuperan tus playlists, favoritas e historial.
+
 ## Preguntas frecuentes
 
 **¿Es gratis? ¿Necesito cuenta?**
-Sí, es gratis, y no necesitás cuenta de Spotify, YouTube ni de nada.
+Sí, es gratis, y no necesitás cuenta de Spotify, YouTube ni de nada. La cuenta de Surco es opcional: sirve para tener lo mismo en la computadora y en el teléfono.
+
+**¿Por qué no está en Google Play ni en la App Store?**
+Publicar en las tiendas cuesta plata y tiene reglas que Surco no cumpliría. Por eso se instala por fuera: en Android con el APK y en iPhone con SideStore.
+
+**¿Necesito pagar la cuenta de desarrollador de Apple para el iPhone?**
+No. Alcanza con tu cuenta de Apple gratuita. La única diferencia es que SideStore tiene que renovar la app cada 7 días, y lo hace solo.
 
 **¿De dónde sale el audio?**
 De YouTube. Spotify solo se usa para leer la lista de canciones de una playlist.
@@ -320,7 +378,7 @@ No. Surco importa las playlists públicas enteras sin cuenta ni claves.
 `sudo apt remove surco`. Si además querés sacar el repositorio: `sudo rm /etc/apt/sources.list.d/surco.sources /etc/apt/keyrings/surco.gpg`.
 
 **¿Funciona sin internet?**
-Solo con las canciones que ya precargaste (ver Ajustes).
+En la computadora, solo con las canciones que ya precargaste (ver Ajustes). En el teléfono hace falta conexión.
 
 ## Para desarrolladores
 
