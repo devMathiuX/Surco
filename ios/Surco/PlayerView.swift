@@ -139,8 +139,8 @@ struct PlayerView: View {
             }
             Spacer()
             Button { player.toggleRepeat() } label: {
-                Image(systemName: "repeat.1").font(.title3)
-                    .foregroundStyle(player.repeatOne ? p.accent : p.secondary)
+                Image(systemName: player.repeatMode == .one ? "repeat.1" : "repeat").font(.title3)
+                    .foregroundStyle(player.repeatMode == .off ? p.secondary : p.accent)
             }
         }
     }
