@@ -148,6 +148,7 @@ final class Player {
         let currentId = current?.id
         queue.move(fromOffsets: source, toOffset: destination)
         index = queue.firstIndex { $0.id == currentId }
+        prefetchNext()
     }
 
     func toggleShuffle() {
@@ -277,6 +278,7 @@ final class Player {
         try? core.recordPlay(song: item.historySong, playlistId: item.playlistId, youtubeId: video)
         updateNowPlaying()
         extendIfNeeded(seed: video)
+        prefetchNext()
     }
 
     /// Radio: con una canción o menos por delante, suma parecidas.
@@ -290,7 +292,10 @@ final class Player {
             guard let more = try? await self.core.similar(
                 videoId: seed, avoidIds: avoidIds, avoidTitles: avoidTitles, limit: 15
             ), !Task.isCancelled else { return }
+            let hadNext = self.index.map { $0 + 1 < self.queue.count } ?? true
             self.queue.append(contentsOf: more.map(QueueItem.init(video:)))
+            // La cola no tenía siguiente: ahora sí, se baja.
+            if !hadNext { self.prefetchNext() }
         }
     }
 
@@ -306,7 +311,6 @@ final class Player {
         if loading, item.status == .readyToPlay, player.timeControlStatus == .playing {
             loading = false
             updateNowPlaying()
-            prefetchNext()
         }
     }
 
