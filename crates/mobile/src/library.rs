@@ -50,7 +50,7 @@ pub(crate) fn same_song(a: &Track, b: &Track) -> bool {
 }
 
 impl Core {
-    fn stored(&self, id: &str) -> Result<StoredPlaylist> {
+    pub(crate) fn stored(&self, id: &str) -> Result<StoredPlaylist> {
         self.store()?
             .playlists()?
             .into_iter()
@@ -58,7 +58,7 @@ impl Core {
             .ok_or_else(|| SurcoError::Invalid(format!("no existe la playlist {id}")))
     }
 
-    fn save(&self, stored: &StoredPlaylist) -> Result<()> {
+    pub(crate) fn save(&self, stored: &StoredPlaylist) -> Result<()> {
         Ok(self
             .store()?
             .save_playlist(&stored.playlist, &stored.source)?)

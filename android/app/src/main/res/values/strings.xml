@@ -127,4 +127,12 @@
     <string name="eq_pop">Pop</string>
     <string name="eq_electronic">Electrónica</string>
     <string name="eq_acoustic">Acústica</string>
+    <string name="recs_title">Recomendadas</string>
+    <string name="recs_subtitle">Canciones parecidas para sumar a esta playlist</string>
+    <string name="recs_more">Otras</string>
+    <string name="recs_add">Agregar a la playlist</string>
+    <string name="recs_failed">No se pudieron cargar las recomendadas.</string>
+    <string name="recs_retry">Reintentar</string>
+    <string name="language">Idioma</string>
+    <string name="language_system">Automático (el del teléfono)</string>
 </resources>

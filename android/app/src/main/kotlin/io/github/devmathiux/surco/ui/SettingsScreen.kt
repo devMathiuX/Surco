@@ -42,6 +42,7 @@ import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Hexagon
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
@@ -85,6 +86,8 @@ private val Accents = listOf(
 @Composable
 internal fun SettingsScreen(vm: SurcoViewModel) {
     var picking by remember { mutableStateOf(false) }
+    var language by remember { mutableStateOf(false) }
+    val ctx = androidx.compose.ui.platform.LocalContext.current
     LazyColumn(contentPadding = PaddingValues(bottom = 24.dp)) {
         item { Header(stringResource(R.string.settings), stringResource(R.string.settings_subtitle), onBack = { vm.back() }) }
         item { Group(stringResource(R.string.theme), stringResource(R.string.theme_subtitle)) }
@@ -120,6 +123,11 @@ internal fun SettingsScreen(vm: SurcoViewModel) {
             }
         }
         item {
+            SettingRow(Icons.Filled.Language, stringResource(R.string.language), languageName(io.github.devmathiux.surco.Lang.get(ctx)), onClick = { language = true }) {
+                Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = P.textSecondary)
+            }
+        }
+        item {
             SettingRow(Icons.Filled.Palette, stringResource(R.string.accent_color), null, onClick = { picking = true }) {
                 Box(Modifier.size(22.dp).clip(CircleShape).background(P.accent))
                 Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = P.textSecondary)
@@ -140,6 +148,20 @@ internal fun SettingsScreen(vm: SurcoViewModel) {
         item {
             Text(stringResource(R.string.version, vm.version()), Modifier.padding(horizontal = 20.dp, vertical = 16.dp), color = P.textSecondary)
         }
+    }
+    if (language) {
+        LanguageDialog(
+            io.github.devmathiux.surco.Lang.get(ctx),
+            onPick = { code ->
+                language = false
+                if (code != io.github.devmathiux.surco.Lang.get(ctx)) {
+                    io.github.devmathiux.surco.Lang.set(ctx, code)
+                    // Rehace la pantalla con el idioma nuevo (el estado sigue en el ViewModel).
+                    (ctx as? android.app.Activity)?.recreate()
+                }
+            },
+            onClose = { language = false },
+        )
     }
     if (picking) {
         AccentDialog(onPick = { vm.setAccent(it); picking = false }, onClose = { picking = false })
@@ -233,6 +255,41 @@ private fun SettingRow(
         }
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) { trailing() }
     }
+}
+
+/** Nombre de un idioma en su propio idioma (así se encuentra aunque no se entienda el resto). */
+@Composable
+private fun languageName(code: String): String = when (code) {
+    io.github.devmathiux.surco.Lang.ES -> "Español"
+    io.github.devmathiux.surco.Lang.EN -> "English"
+    else -> stringResource(R.string.language_system)
+}
+
+@Composable
+private fun LanguageDialog(current: String, onPick: (String) -> Unit, onClose: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onClose,
+        containerColor = P.panel,
+        title = { Text(stringResource(R.string.language), color = P.text) },
+        text = {
+            Column {
+                io.github.devmathiux.surco.Lang.choices.forEach { code ->
+                    Row(
+                        Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).clickable { onPick(code) }.padding(vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        androidx.compose.material3.RadioButton(
+                            selected = code == current,
+                            onClick = { onPick(code) },
+                            colors = androidx.compose.material3.RadioButtonDefaults.colors(selectedColor = P.accent, unselectedColor = P.textSecondary),
+                        )
+                        Text(languageName(code), color = P.text)
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onClose) { Text(stringResource(R.string.cancel)) } },
+    )
 }
 
 @Composable

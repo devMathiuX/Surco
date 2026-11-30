@@ -1,6 +1,7 @@
 package io.github.devmathiux.surco
 
 import android.Manifest
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
@@ -28,6 +29,10 @@ import kotlinx.coroutines.launch
 class MainActivity : ComponentActivity() {
     private val vm: SurcoViewModel by viewModels()
     private val player = PlayerConnection()
+
+    override fun attachBaseContext(newBase: Context) {
+        super.attachBaseContext(Lang.wrap(newBase))
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)

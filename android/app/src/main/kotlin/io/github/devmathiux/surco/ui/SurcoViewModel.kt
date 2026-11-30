@@ -49,6 +49,8 @@ class SurcoViewModel(private val app: Application) : AndroidViewModel(app) {
         private set
     var openPlaylist by mutableStateOf<PlaylistDetail?>(null)
         private set
+    /** Recomendadas al final de cada playlist (por ID), como en la PC. */
+    val recs = androidx.compose.runtime.mutableStateMapOf<String, Recs>()
     var importing by mutableStateOf(false)
         private set
     var notice by mutableStateOf<String?>(null)
@@ -251,7 +253,7 @@ class SurcoViewModel(private val app: Application) : AndroidViewModel(app) {
         }
     }
 
-    private fun str(id: Int, vararg args: Any) = app.getString(id, *args)
+    private fun str(id: Int, vararg args: Any) = io.github.devmathiux.surco.Lang.resources(app).getString(id, *args)
 
     private fun loadTheme() {
         autoplay = runCatching { core.setting("autoplay") }.getOrNull() != "0"
@@ -324,6 +326,7 @@ class SurcoViewModel(private val app: Application) : AndroidViewModel(app) {
             openPlaylist = null
             loadPlaylist(s.id)
         }
+        if (s is Screen.Playlist && recs[s.id] == null) loadRecs(s.id)
         if (s == Screen.Home) reload()
         screen = s
     }
@@ -374,6 +377,26 @@ class SurcoViewModel(private val app: Application) : AndroidViewModel(app) {
         val p = core.createPlaylist(name)
         first?.let { core.addToPlaylist(p.id, it) }
     }) { reload() }
+
+    /** Pide recomendadas para la playlist; con [again], otras distintas. */
+    fun loadRecs(id: String, again: Boolean = false) {
+        if (recs[id] == Recs.Loading) return
+        recs[id] = Recs.Loading
+        viewModelScope.launch {
+            val r = runCatching { core.playlistRecs(id, again) }
+            recs[id] = r.fold({ Recs.Ready(it) }, { Recs.Failed })
+        }
+    }
+
+    /** Suma una recomendada a la playlist (con ese mismo video). */
+    fun addRec(id: String, video: Video) {
+        viewModelScope.launch {
+            val added = withContext(Dispatchers.IO) { runCatching { core.addVideoToPlaylist(id, video) } }
+            added.onFailure { notice = it.message }
+            (recs[id] as? Recs.Ready)?.let { recs[id] = Recs.Ready(it.list.filter { v -> v.id != video.id }) }
+            reload()
+        }
+    }
 
     fun rename(id: String, name: String) = io({ core.renamePlaylist(id, name) }) { reload() }
 
@@ -465,4 +488,11 @@ class SurcoViewModel(private val app: Application) : AndroidViewModel(app) {
         private const val RELEASES_API = "https://api.github.com/repos/devMathiuX/Surco/releases/latest"
         private const val PULL_EVERY_MS = 5 * 60_000L
     }
+}
+
+/** Estado de las recomendadas de una playlist. */
+sealed interface Recs {
+    data object Loading : Recs
+    data object Failed : Recs
+    data class Ready(val list: List<Video>) : Recs
 }
