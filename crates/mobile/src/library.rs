@@ -50,7 +50,7 @@ pub(crate) fn same_song(a: &Track, b: &Track) -> bool {
 }
 
 impl Core {
-    fn stored(&self, id: &str) -> Result<StoredPlaylist> {
+    pub(crate) fn stored(&self, id: &str) -> Result<StoredPlaylist> {
         self.store()?
             .playlists()?
             .into_iter()
@@ -58,7 +58,7 @@ impl Core {
             .ok_or_else(|| SurcoError::Invalid(format!("no existe la playlist {id}")))
     }
 
-    fn save(&self, stored: &StoredPlaylist) -> Result<()> {
+    pub(crate) fn save(&self, stored: &StoredPlaylist) -> Result<()> {
         Ok(self
             .store()?
             .save_playlist(&stored.playlist, &stored.source)?)
@@ -186,27 +186,6 @@ impl Core {
         stored.playlist.tracks.push(track);
         self.save(&stored)?;
         Ok(true)
-    }
-
-    /// Agrega un video (por ejemplo, una recomendada) al final de una
-    /// playlist, con ese video ya elegido para la canción. `false` si ya estaba.
-    pub fn add_video_to_playlist(&self, id: String, video: crate::Video) -> Result<bool> {
-        let result = surco_provider::SearchResult {
-            id: video.id.clone(),
-            title: video.title,
-            channel: video.channel,
-            duration: video.duration_secs.map(std::time::Duration::from_secs),
-            views: video.views,
-        };
-        let track = surco_provider::track_from(&result);
-        let m = surco_resolver::Match {
-            youtube_id: video.id,
-            score: 100,
-            manual: true,
-            candidates: Vec::new(),
-        };
-        self.store()?.save_match(&cache_key(&track), &m)?;
-        self.add_to_playlist(id, Song::from(track))
     }
 
     /// Saca la canción de la posición `index`.

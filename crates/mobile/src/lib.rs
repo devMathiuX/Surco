@@ -21,6 +21,7 @@ use surco_storage::Store;
 
 mod account;
 mod library;
+mod recs;
 
 pub use account::SyncSummary;
 pub use library::{Home, PlayedSong, FAV_ID, OWN_SOURCE};
@@ -209,6 +210,30 @@ pub struct Video {
     pub channel: Option<String>,
     pub duration_secs: Option<u64>,
     pub views: Option<u64>,
+}
+
+impl From<surco_provider::SearchResult> for Video {
+    fn from(r: surco_provider::SearchResult) -> Self {
+        Self {
+            id: r.id,
+            title: r.title,
+            channel: r.channel,
+            duration_secs: r.duration.map(|d| d.as_secs()),
+            views: r.views,
+        }
+    }
+}
+
+impl From<Video> for surco_provider::SearchResult {
+    fn from(v: Video) -> Self {
+        Self {
+            id: v.id,
+            title: v.title,
+            channel: v.channel,
+            duration: v.duration_secs.map(Duration::from_secs),
+            views: v.views,
+        }
+    }
 }
 
 /// Video elegido para una canción.
@@ -941,6 +966,20 @@ mod live {
             r.playlist.covers.len(),
             4,
             "las canciones ya quedan atadas a su video"
+        );
+        let recs = core
+            .playlist_recs(r.playlist.id.clone(), false)
+            .await
+            .unwrap();
+        println!("recs: {recs:?}");
+        assert!(recs.len() >= 5);
+        assert!(core
+            .add_video_to_playlist(r.playlist.id.clone(), recs[0].clone())
+            .unwrap());
+        let detail = core.playlist(r.playlist.id.clone()).unwrap();
+        assert_eq!(
+            detail.videos.last().cloned().flatten().as_deref(),
+            Some(recs[0].id.as_str())
         );
         let artists = core.search_artists("jr torres".into(), 3).await.unwrap();
         println!("{artists:?}");

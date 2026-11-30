@@ -1,6 +1,17 @@
 package io.github.devmathiux.surco.ui
 
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.height
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -10,8 +21,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
@@ -59,33 +68,38 @@ internal fun EqualizerScreen(vm: SurcoViewModel) {
                 }
             }
         }
-        items(BANDS.indices.toList()) { i ->
-            Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(bandLabel(BANDS[i]), Modifier.width(56.dp), color = p.textSecondary, fontSize = 14.sp)
-                Slider(
-                    value = eq.gains[i],
-                    onValueChange = { v ->
-                        val g = eq.gains.toMutableList().also { it[i] = Math.round(v * 2) / 2f }
-                        vm.setEq(eq.copy(enabled = true, gains = g), save = false)
-                    },
-                    onValueChangeFinished = { vm.setEq(vm.eq) },
-                    valueRange = -MAX_GAIN..MAX_GAIN,
-                    modifier = Modifier.weight(1f),
-                    enabled = true,
-                    colors = SliderDefaults.colors(
-                        thumbColor = if (eq.enabled) p.accent else p.textSecondary,
-                        activeTrackColor = if (eq.enabled) p.accent else p.textSecondary,
-                        inactiveTrackColor = p.raised,
-                    ),
-                )
-                Spacer(Modifier.width(8.dp))
-                Text(
-                    "%+.1f".format(eq.gains[i]).replace("+0.0", "0"),
-                    Modifier.width(44.dp),
-                    color = p.text,
-                    fontSize = 14.sp,
-                    textAlign = TextAlign.End,
-                )
+        item {
+            // Barras verticales, como en el iPhone.
+            Row(
+                Modifier
+                    .padding(horizontal = 16.dp, vertical = 8.dp)
+                    .fillMaxWidth()
+                    .card(p)
+                    .padding(vertical = 16.dp, horizontal = 4.dp)
+                    .alpha(if (eq.enabled) 1f else 0.5f),
+            ) {
+                BANDS.indices.forEach { i ->
+                    Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(
+                            "%+.0f".format(eq.gains[i]).replace("+0", "0").replace("-0", "0"),
+                            color = p.textSecondary,
+                            fontSize = 11.sp,
+                            maxLines = 1,
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        BandSlider(
+                            value = eq.gains[i],
+                            onChange = { v ->
+                                val g = eq.gains.toMutableList().also { it[i] = Math.round(v * 2) / 2f }
+                                vm.setEq(vm.eq.copy(enabled = true, gains = g), save = false)
+                            },
+                            onDone = { vm.setEq(vm.eq) },
+                            modifier = Modifier.fillMaxWidth().height(240.dp),
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        Text(bandLabel(BANDS[i]), color = p.textSecondary, fontSize = 11.sp, maxLines = 1)
+                    }
+                }
             }
         }
         item {
@@ -99,7 +113,48 @@ internal fun EqualizerScreen(vm: SurcoViewModel) {
     }
 }
 
-private fun bandLabel(hz: Float) = if (hz >= 1000) "${(hz / 1000).toInt()} kHz" else "${hz.toInt()} Hz"
+private fun bandLabel(hz: Float) = if (hz >= 1000) "${(hz / 1000).toInt()}k" else "${hz.toInt()}"
+
+/**
+ * Barra vertical de una banda (-12 a +12 dB): una línea fina, una marca en
+ * 0 dB, el tramo desde 0 en el color de acento y la perilla. Se arrastra o
+ * se toca; [onDone] cuando se suelta (ahí se guarda).
+ */
+@Composable
+private fun BandSlider(value: Float, onChange: (Float) -> Unit, onDone: () -> Unit, modifier: Modifier = Modifier) {
+    val p = P
+    val change by rememberUpdatedState(onChange)
+    val done by rememberUpdatedState(onDone)
+    fun gainAt(y: Float, h: Float): Float {
+        val t = 1f - (y / h).coerceIn(0f, 1f)
+        return t * 2 * MAX_GAIN - MAX_GAIN
+    }
+    Canvas(
+        modifier
+            .pointerInput(Unit) {
+                detectTapGestures { change(gainAt(it.y, size.height.toFloat())); done() }
+            }
+            .pointerInput(Unit) {
+                detectVerticalDragGestures(
+                    onDragStart = { change(gainAt(it.y, size.height.toFloat())) },
+                    onDragEnd = { done() },
+                    onDragCancel = { done() },
+                ) { c, _ -> change(gainAt(c.position.y, size.height.toFloat())) }
+            },
+    ) {
+        val knob = 10.dp.toPx()
+        val top = knob
+        val h = size.height - knob * 2
+        val x = size.width / 2
+        val mid = top + h / 2
+        val y = top + h * (1f - (value + MAX_GAIN) / (2 * MAX_GAIN))
+        drawLine(p.raised, Offset(x, top), Offset(x, top + h), 4.dp.toPx(), StrokeCap.Round)
+        drawLine(p.border, Offset(x - 7.dp.toPx(), mid), Offset(x + 7.dp.toPx(), mid), 1.dp.toPx())
+        drawLine(p.accent, Offset(x, mid), Offset(x, y), 4.dp.toPx(), StrokeCap.Round)
+        if (p.glow) drawCircle(p.accent.copy(alpha = 0.3f), knob * 1.5f, Offset(x, y))
+        drawCircle(p.accent, knob, Offset(x, y))
+    }
+}
 
 private fun presetName(p: EqPreset) = when (p) {
     EqPreset.Flat -> R.string.eq_flat
