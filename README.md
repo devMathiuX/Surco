@@ -235,6 +235,8 @@ Al abrir Surco, la última canción que escuchaste queda cargada en pausa, en el
 
 ### Cuenta y sincronización
 
+![Ajustes > Cuenta](docs/cuenta.png)
+
 En **Ajustes > Cuenta** escribí tu mail y tocá **Mandarme un código**. Te llega un mail con un código: escribilo en Surco y listo (en la computadora también sirve abrir el link del mail). No hay contraseña.
 
 Usá el mismo mail en la computadora y en el teléfono: lo que hagas en uno aparece en el otro (puede tardar unos minutos, o al volver a abrir la app).
