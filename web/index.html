@@ -223,6 +223,7 @@ h2 { font-size: clamp(30px, 4vw, 44px); line-height: 1.1; letter-spacing: -.025e
   background: #000; box-shadow: 0 40px 80px -30px rgb(0 0 0 / .85), 0 0 0 1px rgb(255 255 255 / .06);
 }
 .phone img { width: 100%; height: auto; aspect-ratio: 590 / 1283; }
+.phones[data-plat="android"] img[data-plat="ios"], .phones[data-plat="ios"] img[data-plat="android"] { display: none; }
 .phones .phone:nth-child(1) { transform: translateX(18%) rotate(-6deg) scale(.9); z-index: 1; }
 .phones .phone:nth-child(2) { position: relative; z-index: 2; }
 .phones .phone:nth-child(3) { transform: translateX(-18%) rotate(6deg) scale(.9); z-index: 1; }
@@ -559,10 +560,16 @@ footer .legal { max-width: 70em; margin: 0; line-height: 1.6; font-size: 13px; }
         <a class="btn btn-ghost" href="#descargar" data-pick="ios"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="2" width="12" height="20" rx="3"/><path d="M11 18h2"/></svg>iPhone</a>
       </div>
     </div>
-    <div class="phones reveal">
-      <figure class="phone"><img src="img/ios-playlist.jpg" width="590" height="1283" loading="lazy" alt="Una playlist abierta en el iPhone" data-i18n-alt="alt.phone.list"></figure>
-      <figure class="phone"><img src="img/ios-inicio.jpg" width="590" height="1283" loading="lazy" alt="Pantalla de inicio en el iPhone" data-i18n-alt="alt.phone.home"></figure>
-      <figure class="phone"><img src="img/ios-busqueda.jpg" width="590" height="1283" loading="lazy" alt="Buscador en el iPhone" data-i18n-alt="alt.phone.search"></figure>
+    <div class="reveal">
+      <div class="phones" id="phones" data-plat="android">
+        <figure class="phone"><img data-plat="android" src="img/android-biblioteca.jpg" width="590" height="1283" loading="lazy" alt="Biblioteca en Android" data-i18n-alt="alt.android.lib"><img data-plat="ios" src="img/ios-playlist.jpg" width="590" height="1283" loading="lazy" alt="Una playlist abierta en el iPhone" data-i18n-alt="alt.phone.list"></figure>
+        <figure class="phone"><img data-plat="android" src="img/android-inicio.jpg" width="590" height="1283" loading="lazy" alt="Pantalla de inicio en Android" data-i18n-alt="alt.android.home"><img data-plat="ios" src="img/ios-inicio.jpg" width="590" height="1283" loading="lazy" alt="Pantalla de inicio en el iPhone" data-i18n-alt="alt.phone.home"></figure>
+        <figure class="phone"><img data-plat="android" src="img/android-busqueda.jpg" width="590" height="1283" loading="lazy" alt="Buscador en Android" data-i18n-alt="alt.android.search"><img data-plat="ios" src="img/ios-busqueda.jpg" width="590" height="1283" loading="lazy" alt="Buscador en el iPhone" data-i18n-alt="alt.phone.search"></figure>
+      </div>
+      <div class="themes" role="group" aria-label="Teléfono">
+        <button type="button" class="chip" data-show="android" aria-pressed="true">Android</button>
+        <button type="button" class="chip" data-show="ios" aria-pressed="false">iPhone</button>
+      </div>
     </div>
   </div>
 </section>
@@ -812,6 +819,7 @@ footer .legal { max-width: 70em; margin: 0; line-height: 1.6; font-size: 13px; }
     "phone.2": "<b>Same as on your computer:</b> playlist import, search, radio, recommendations, equalizer and themes.",
     "phone.3": "<b>With your account</b>, your playlists and favorites from your computer show up on your phone, and the other way around.",
     "phone.4": "<b>Nothing else to install:</b> the phone doesn't need yt-dlp or deno.",
+    "alt.android.lib": "Library on Android", "alt.android.home": "Home screen on Android", "alt.android.search": "Search on Android",
     "alt.phone.list": "A playlist open on iPhone", "alt.phone.home": "Home screen on iPhone", "alt.phone.search": "Search on iPhone",
     "shots.eyebrow": "Inside", "shots.title": "Simple from minute one",
     "shots.welcome": "<b>Welcome.</b> Pick a language and theme, then paste your first playlist.",
@@ -1001,6 +1009,15 @@ footer .legal { max-width: 70em; margin: 0; line-height: 1.6; font-size: 13px; }
     });
   });
 
+  // Capturas del teléfono: Android o iPhone (de entrada, el del visitante).
+  var phoneChips = document.querySelectorAll("[data-show]");
+  function showPhone(plat) {
+    document.getElementById("phones").dataset.plat = plat;
+    phoneChips.forEach(function (c) { c.setAttribute("aria-pressed", String(c.dataset.show === plat)); });
+  }
+  phoneChips.forEach(function (c) { c.addEventListener("click", function () { showPhone(c.dataset.show); }); });
+  if (os === "ios") showPhone("ios");
+
   /* ---------- Copiar comandos ---------- */
   document.querySelectorAll(".copy").forEach(function (b) {
     b.addEventListener("click", function () {
@@ -1032,7 +1049,7 @@ footer .legal { max-width: 70em; margin: 0; line-height: 1.6; font-size: 13px; }
     document.querySelectorAll(".stop-mid").forEach(function (s) { s.setAttribute("stop-color", hex(rgb)); });
     document.querySelectorAll(".stroke-light").forEach(function (s) { s.setAttribute("stroke", hex(light)); });
   }
-  var chips = document.querySelectorAll(".chip");
+  var chips = document.querySelectorAll(".chip[data-theme]");
   function setTheme(chip) {
     chips.forEach(function (c) { c.setAttribute("aria-pressed", String(c === chip)); });
     document.querySelectorAll("[data-theme-shot]").forEach(function (img) {

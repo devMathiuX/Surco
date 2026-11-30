@@ -8,6 +8,8 @@ Funciona en **Windows**, **macOS** (Intel y Apple Silicon), **Linux**, **Android
 
 ![Surco con una playlist abierta](docs/biblioteca.png)
 
+![Surco en Android: inicio, biblioteca y buscador](docs/android.png)
+
 ![Surco en el iPhone: inicio, una playlist, el buscador y el tema Vidrio](docs/telefono.png)
 
 ## Qué podés hacer
