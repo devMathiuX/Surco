@@ -164,12 +164,21 @@ struct Backdrop: View {
 // MARK: Textos
 
 /// Idioma de la interfaz: el ajuste `language` (viaja con la cuenta) o el
-/// del sistema.
-enum Lang {
-    nonisolated(unsafe) static var current: String = {
+/// del sistema. Es observable: al cambiarlo se redibujan todas las vistas
+/// que usan `tr()`.
+@Observable
+final class Lang {
+    nonisolated(unsafe) static let shared = Lang()
+
+    var code: String = {
         let code = Locale.preferredLanguages.first ?? "es"
         return code.hasPrefix("es") ? "es" : "en"
     }()
+
+    static var current: String {
+        get { shared.code }
+        set { shared.code = newValue }
+    }
 }
 
 func tr(_ key: String) -> String {

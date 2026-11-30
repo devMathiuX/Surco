@@ -124,6 +124,8 @@ struct LibraryView: View {
             .padding(.horizontal, 20)
             if let fav = model.favorites { playlistRow(fav) }
             ForEach(model.mine, id: \.id) { playlistRow($0) }
+            // También las importadas: "Playlists" muestra todas.
+            ForEach(model.imported, id: \.id) { playlistRow($0) }
         case 1:
             if model.imported.isEmpty {
                 Text(tr("imported_empty")).foregroundStyle(p.secondary).padding(20)

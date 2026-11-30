@@ -39,6 +39,9 @@ def table(name: str, values: dict) -> str:
 
 es = load("values")
 en = load("values-en")
+# Textos que solo usa la app de iPhone.
+es.update({"language": "Idioma"})
+en.update({"language": "Language"})
 body = (
     "// Generado por ios/scripts/strings.py desde los textos de Android. No editar a mano.\n\n"
     + table("stringsEs", es)

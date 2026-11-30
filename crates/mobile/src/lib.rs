@@ -311,6 +311,9 @@ pub struct Core {
     /// Cliente por IPv4 para pedir la URL del audio (queda atada a la IP).
     stream_http: HttpClient,
     urls: Mutex<HashMap<String, (StreamInfo, Instant)>>,
+    /// Un candado por video: pedidos simultáneos de la misma URL (AVPlayer
+    /// pide varios rangos a la vez) esperan al primero en vez de repetirlo.
+    fetching: Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
 }
 
 impl std::fmt::Debug for Core {
@@ -331,9 +334,15 @@ impl Core {
     }
 
     fn cached_url(&self, video: &str) -> Option<StreamInfo> {
+        self.cached_url_since(video, None)
+    }
+
+    /// La URL guardada, si no venció y (con `since`) es de después de ese momento.
+    fn cached_url_since(&self, video: &str, since: Option<Instant>) -> Option<StreamInfo> {
         let urls = self.urls.lock().ok()?;
         let (info, at) = urls.get(video)?;
-        (at.elapsed() < STREAM_URL_TTL).then(|| info.clone())
+        let fresh = since.is_none_or(|t| *at >= t);
+        (fresh && at.elapsed() < STREAM_URL_TTL).then(|| info.clone())
     }
 
     /// La playlist con los videos ya elegidos de sus canciones.
@@ -444,6 +453,7 @@ impl Core {
                 .unwrap_or_default(),
             stream_http: surco_provider::stream_client(),
             urls: Mutex::new(HashMap::new()),
+            fetching: Mutex::new(HashMap::new()),
         }))
     }
 
@@ -589,11 +599,30 @@ impl Core {
                 return Ok(to_stream(info, STREAM_URL_TTL));
             }
         }
+        let asked = Instant::now();
+        let lock = self
+            .fetching
+            .lock()
+            .map(|mut m| m.entry(video_id.clone()).or_default().clone())
+            .unwrap_or_default();
+        let _guard = lock.lock().await;
+        // Mientras se esperaba, otro pedido pudo haber traído una URL nueva.
+        if let Some(info) = self.cached_url_since(&video_id, refresh.then_some(asked)) {
+            return Ok(to_stream(info, STREAM_URL_TTL));
+        }
         let info = innertube::player(&self.stream_http, &video_id).await?;
         if let Ok(mut urls) = self.urls.lock() {
             urls.insert(video_id, (info.clone(), Instant::now()));
         }
         Ok(to_stream(info, STREAM_URL_TTL))
+    }
+
+    /// Prepara la conexión con YouTube (y su `visitorData`) para que la
+    /// primera canción arranque rápido. La app la llama al abrir.
+    pub async fn warm_up(&self) {
+        if let Err(e) = innertube::warm_up(&self.stream_http).await {
+            tracing::warn!(error = %e, "no se pudo preparar la conexión con YouTube");
+        }
     }
 
     /// Un pedazo del audio de un video (bytes `start..start+length`).

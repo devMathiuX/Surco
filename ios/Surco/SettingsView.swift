@@ -47,6 +47,23 @@ struct SettingsView: View {
                         .padding(.horizontal, 20)
 
                         group(tr("more_settings"), nil)
+                        HStack {
+                            Image(systemName: "globe").foregroundStyle(p.accent)
+                            Text(tr("language")).foregroundStyle(p.text)
+                            Spacer()
+                            Picker(tr("language"), selection: Binding(
+                                get: { Lang.current }, set: { model.setLanguage($0) }
+                            )) {
+                                Text("Español").tag("es")
+                                Text("English").tag("en")
+                            }
+                            .pickerStyle(.segmented)
+                            .fixedSize()
+                        }
+                        .padding(14)
+                        .background(p.card, in: RoundedRectangle(cornerRadius: p.corner, style: .continuous))
+                        .padding(.horizontal, 16)
+
                         Toggle(isOn: Binding(get: { model.autoplay }, set: { _ in model.toggleAutoplay() })) {
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(tr("autoplay")).foregroundStyle(p.text)
