@@ -465,9 +465,41 @@ fn parse_suggestions(bytes: &[u8]) -> Result<Vec<String>> {
         .collect())
 }
 
+fn visitor_known() -> bool {
+    VISITOR.lock().is_ok_and(|v| v.is_some())
+}
+
+/// Consigue un `visitorData` si todavía no hay. Sin él, YouTube suele
+/// contestar el primer pedido del audio con "confirmá que no sos un bot"
+/// (y el segundo, que ya lo lleva, anda). Conviene llamarla al arrancar:
+/// además deja abierta la conexión con YouTube.
+pub async fn warm_up(client: &reqwest::Client) -> Result<()> {
+    if visitor_known() {
+        return Ok(());
+    }
+    let body = json!({
+        "context": {"client": {"clientName": "WEB", "clientVersion": WEB_VERSION, "hl": "en", "gl": "US"}},
+    });
+    post(client, "visitor_id", body, &[]).await.map(|_| ())
+}
+
 /// URL del audio pedida directamente a YouTube con el cliente de Vision Pro. `client` tiene que salir por IPv4, igual que la descarga
 /// (la URL queda atada a la IP que la pidió).
 pub async fn player(client: &reqwest::Client, video: &str) -> Result<StreamInfo> {
+    if !visitor_known() {
+        let _ = warm_up(client).await;
+    }
+    let had_visitor = visitor_known();
+    match player_once(client, video).await {
+        // La respuesta trajo un visitorData nuevo: con él suele andar.
+        Err(Error::BotCheck(_)) if !had_visitor && visitor_known() => {
+            player_once(client, video).await
+        }
+        other => other,
+    }
+}
+
+async fn player_once(client: &reqwest::Client, video: &str) -> Result<StreamInfo> {
     let body = json!({
         "context": {"client": {
             "clientName": VR_NAME,
@@ -529,11 +561,19 @@ fn parse_player(v: &Value) -> Result<StreamInfo> {
         url: best["url"].as_str().unwrap_or_default().to_owned(),
         ext: "m4a".into(),
         title: details["title"].as_str().map(str::to_owned),
-        duration: details["lengthSeconds"]
+        // La duración exacta del audio (en ms) si viene; si no, la del video.
+        duration: best["approxDurationMs"]
             .as_str()
             .and_then(|s| s.parse::<u64>().ok())
-            .filter(|s| *s > 0)
-            .map(Duration::from_secs),
+            .filter(|ms| *ms > 0)
+            .map(Duration::from_millis)
+            .or_else(|| {
+                details["lengthSeconds"]
+                    .as_str()
+                    .and_then(|s| s.parse::<u64>().ok())
+                    .filter(|s| *s > 0)
+                    .map(Duration::from_secs)
+            }),
         user_agent: Some(VR_USER_AGENT.to_owned()),
     })
 }
@@ -592,14 +632,14 @@ mod tests {
         let ok = json!({"playabilityStatus": {"status": "OK"},
         "videoDetails": {"title": "t", "lengthSeconds": "200"},
         "streamingData": {"adaptiveFormats": [
-            {"mimeType": "audio/mp4; codecs=\"mp4a.40.2\"", "bitrate": 130000, "url": "https://a/hi"},
+            {"mimeType": "audio/mp4; codecs=\"mp4a.40.2\"", "bitrate": 130000, "url": "https://a/hi", "approxDurationMs": "200341"},
             {"mimeType": "audio/mp4; codecs=\"mp4a.40.5\"", "bitrate": 50000, "url": "https://a/lo"},
             {"mimeType": "audio/webm; codecs=\"opus\"", "bitrate": 160000, "url": "https://a/opus"},
             {"mimeType": "audio/mp4", "bitrate": 999999, "signatureCipher": "s=..."}
         ]}});
         let info = parse_player(&ok).unwrap();
         assert_eq!(info.url, "https://a/hi");
-        assert_eq!(info.duration, Some(Duration::from_secs(200)));
+        assert_eq!(info.duration, Some(Duration::from_millis(200_341)));
         assert_eq!(info.user_agent.as_deref(), Some(VR_USER_AGENT));
 
         let bot = json!({"playabilityStatus": {"status": "LOGIN_REQUIRED", "reason": "Sign in to confirm you’re not a bot"}});

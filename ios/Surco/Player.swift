@@ -73,6 +73,10 @@ final class Player {
     @ObservationIgnored private var playedTitles: [String] = []
     /// Agregar parecidas al final (radio) al terminar la cola.
     @ObservationIgnored var radio = true
+    /// Duración real de la canción que suena (la de YouTube). AVPlayer a
+    /// veces calcula el doble con estos archivos y deja la mitad en silencio.
+    @ObservationIgnored private var knownDuration: Double = 0
+    @ObservationIgnored private var prefetchTask: Task<Void, Never>?
     @ObservationIgnored private var artworkFor: String?
     @ObservationIgnored private var artwork: MPMediaItemArtwork?
 
@@ -87,6 +91,7 @@ final class Player {
             MainActor.assumeIsolated { self?.tick(time) }
         }
         setupRemote()
+        Task { await core.warmUp() }
     }
 
     // MARK: Cola
@@ -126,8 +131,10 @@ final class Player {
         }
         if next {
             queue.insert(item, at: min(index + 1, queue.count))
+            prefetchNext()
         } else {
             queue.append(item)
+            if index + 1 == queue.count - 1 { prefetchNext() }
         }
     }
 
@@ -201,6 +208,8 @@ final class Player {
         error = nil
         position = 0
         duration = Double(queue[i].song?.durationMs ?? 0) / 1000
+        knownDuration = 0
+        prefetchTask?.cancel()
         player.pause()
         player.replaceCurrentItem(with: nil)
         updateNowPlaying()
@@ -251,6 +260,17 @@ final class Player {
         player.replaceCurrentItem(with: playerItem)
         player.play()
         Task { await attachEq(to: playerItem) }
+        // La duración de YouTube corta la canción donde termina el audio.
+        Task { [weak self] in
+            guard let self,
+                  let secs = try? await self.core.stream(videoId: video, refresh: false).durationSecs,
+                  secs > 0, self.player.currentItem === playerItem else { return }
+            let real = Double(secs) + 1
+            self.knownDuration = real
+            self.duration = real
+            playerItem.forwardPlaybackEndTime = CMTime(seconds: real, preferredTimescale: 600)
+            self.updateNowPlaying()
+        }
         playing = true
         played.insert(video)
         playedTitles.append(item.title)
@@ -278,10 +298,35 @@ final class Player {
         guard let item = player.currentItem else { return }
         position = time.seconds.isFinite ? time.seconds : 0
         let total = item.duration.seconds
-        if total.isFinite, total > 0 { duration = total }
+        if knownDuration > 0 {
+            duration = total.isFinite && total > 0 ? min(total, knownDuration) : knownDuration
+        } else if total.isFinite, total > 0 {
+            duration = total
+        }
         if loading, item.status == .readyToPlay, player.timeControlStatus == .playing {
             loading = false
             updateNowPlaying()
+            prefetchNext()
+        }
+    }
+
+    /// Baja por adelantado la canción que sigue (eligiendo antes su video si
+    /// es de una playlist), así arranca al toque.
+    private func prefetchNext() {
+        guard let index, queue.indices.contains(index + 1) else { return }
+        let item = queue[index + 1]
+        prefetchTask?.cancel()
+        prefetchTask = Task { [weak self] in
+            guard let self else { return }
+            // Que la actual tome ventaja antes de repartir la conexión.
+            try? await Task.sleep(for: .seconds(3))
+            var video = item.video
+            if video == nil, let song = item.song {
+                video = try? await self.core.resolve(song: song).youtubeId
+                if let video, let pos = self.queue.firstIndex(of: item) { self.queue[pos].video = video }
+            }
+            guard !Task.isCancelled, let video else { return }
+            await AudioPrefetch.shared.prefetch(video, core: self.core)
         }
     }
 

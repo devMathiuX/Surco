@@ -159,6 +159,13 @@ final class AppModel {
         loadSettings()
     }
 
+    /// Idioma de la app ("es" o "en"); el mismo ajuste que la PC.
+    func setLanguage(_ code: String) {
+        guard code != Lang.current else { return }
+        Lang.current = code
+        try? core?.setSetting(key: "language", value: code)
+    }
+
     func toggleAutoplay() {
         autoplay.toggle()
         player?.radio = autoplay
