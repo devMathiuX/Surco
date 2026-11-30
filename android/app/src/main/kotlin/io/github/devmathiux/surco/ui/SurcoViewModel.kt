@@ -16,6 +16,7 @@ import io.github.devmathiux.surco.core.Song
 import io.github.devmathiux.surco.core.Video
 import androidx.compose.ui.graphics.toArgb
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -463,21 +464,33 @@ class SurcoViewModel(private val app: Application) : AndroidViewModel(app) {
             delay(TYPING_PAUSE_MS)
             searching = true
             launch {
-                suggestions = runCatching { core.suggestions(text, app.resources.configuration.locales[0].language) }
-                    .getOrDefault(emptyList()).take(5)
+                suggestions = orEmpty { core.suggestions(text, app.resources.configuration.locales[0].language) }.take(5)
             }
-            val found = launch {
-                artists = runCatching { core.searchArtists(text, 8u) }.getOrDefault(emptyList())
-            }
+            val found = launch { artists = orEmpty { core.searchArtists(text, 8u) } }
             try {
                 results = core.searchVideos(text, 20u)
                 found.join()
+            } catch (e: CancellationException) {
+                // Se escribió algo más: la búsqueda nueva reemplaza a esta. No es un error.
+                throw e
             } catch (e: Exception) {
                 notice = e.message
             } finally {
-                searching = false
+                if (searchJob == coroutineContext[Job]) searching = false
             }
         }
+    }
+
+    /**
+     * El resultado, o una lista vacía si falla. A diferencia de `runCatching`,
+     * deja pasar la cancelación (si no, una búsqueda vieja borraba la nueva).
+     */
+    private suspend fun <T> orEmpty(block: suspend () -> List<T>): List<T> = try {
+        block()
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        emptyList()
     }
 
     companion object {
