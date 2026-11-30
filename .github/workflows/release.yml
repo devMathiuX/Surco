@@ -166,8 +166,49 @@ jobs:
             echo "::warning::Falta el secreto ANDROID_KEYSTORE_BASE64: no se arma el APK de Android."
             echo "ok=false" >> "$GITHUB_OUTPUT"
           else
-            echo "$KEYSTORE" | base64 -d > "$RUNNER_TEMP/surco.jks"
+            echo "$KEYSTORE" | tr -d ' \r\n' | base64 -d > "$RUNNER_TEMP/surco.jks"
             echo "ok=true" >> "$GITHUB_OUTPUT"
+          fi
+      # Antes de armar el APK, prueba la clave con keytool y avisa claro qué
+      # secreto está mal. Las claves PKCS12 (las que crea keytool desde Java 9)
+      # usan la misma contraseña para el archivo y para la llave: si
+      # ANDROID_KEY_PASSWORD no abre la llave pero la del archivo sí, usa esa.
+      - name: Revisar la clave de firma
+        if: steps.key.outputs.ok == 'true'
+        env:
+          KS: ${{ runner.temp }}/surco.jks
+          STORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          if ! keytool -list -keystore "$KS" -storepass "$STORE_PASS" > "$RUNNER_TEMP/ks.txt" 2>&1; then
+            echo "::error::ANDROID_KEYSTORE_PASSWORD no abre el archivo (o ANDROID_KEYSTORE_BASE64 está cortado)."
+            exit 1
+          fi
+          grep -i "keystore type" "$RUNNER_TEMP/ks.txt" || true
+          echo "Llaves en el archivo:"
+          grep -i "PrivateKeyEntry" "$RUNNER_TEMP/ks.txt" | cut -d, -f1 || true
+          if ! grep -qi "^$ALIAS," "$RUNNER_TEMP/ks.txt"; then
+            echo "::error::No hay ninguna llave con el alias de ANDROID_KEY_ALIAS. Tiene que ser uno de los de arriba."
+            exit 1
+          fi
+          # En PKCS12 la llave siempre usa la contraseña del archivo (keytool
+          # ignora otra), pero Gradle sí usa ANDROID_KEY_PASSWORD: si esa
+          # difiere en algo (un espacio de más), falla con "Given final block
+          # not properly padded". Así que en PKCS12 se usa la del archivo.
+          if grep -qi "keystore type: *PKCS12" "$RUNNER_TEMP/ks.txt"; then
+            if [ "$KEY_PASS" != "$STORE_PASS" ]; then
+              echo "::warning::ANDROID_KEY_PASSWORD no es igual a ANDROID_KEYSTORE_PASSWORD; en una clave PKCS12 vale la del archivo, uso esa."
+            fi
+            echo "SURCO_KEY_PASSWORD_FALLBACK=1" >> "$GITHUB_ENV"
+          elif keytool -certreq -alias "$ALIAS" -keystore "$KS" -storepass "$STORE_PASS" -keypass "$KEY_PASS" > /dev/null 2>&1; then
+            echo "La clave de firma anda."
+          elif keytool -certreq -alias "$ALIAS" -keystore "$KS" -storepass "$STORE_PASS" -keypass "$STORE_PASS" > /dev/null 2>&1; then
+            echo "::warning::ANDROID_KEY_PASSWORD no abre la llave; uso ANDROID_KEYSTORE_PASSWORD, que sí la abre."
+            echo "SURCO_KEY_PASSWORD_FALLBACK=1" >> "$GITHUB_ENV"
+          else
+            echo "::error::Ni ANDROID_KEY_PASSWORD ni ANDROID_KEYSTORE_PASSWORD abren la llave."
+            exit 1
           fi
       - name: APK de release
         if: steps.key.outputs.ok == 'true'
@@ -178,6 +219,7 @@ jobs:
           SURCO_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           SURCO_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
+          if [ "$SURCO_KEY_PASSWORD_FALLBACK" = 1 ]; then export SURCO_KEY_PASSWORD="$SURCO_KEYSTORE_PASSWORD"; fi
           ./gradlew assembleRelease --no-daemon
           mkdir -p ../dist
           out=app/build/outputs/apk/release
