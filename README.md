@@ -166,6 +166,8 @@ App nativa para Android 8.0 o más nuevo, gratis y fuera de Google Play.
 
 App nativa para iPhone con iOS 17 o más nuevo, gratis y fuera de la App Store. Se instala con [SideStore](https://sidestore.io), que firma la app con tu propia cuenta de Apple (alcanza con la gratuita):
 
+**¿Primera vez?** Seguí la [guía paso a paso para iPhone](docs/iphone.md) ([in English](docs/iphone.en.md)): explica todo, desde la computadora hasta los errores más comunes.
+
 1. Instalá SideStore siguiendo [su guía](https://docs.sidestore.io). Hace falta una computadora (Windows, Mac o Linux) solo esa vez.
 2. En SideStore, entrá a **Fuentes**, tocá **+** y pegá esta dirección:
 
