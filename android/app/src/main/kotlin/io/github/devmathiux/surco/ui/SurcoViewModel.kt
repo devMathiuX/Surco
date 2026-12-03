@@ -87,8 +87,8 @@ class SurcoViewModel(private val app: Application) : AndroidViewModel(app) {
 
     // ── Cuenta ──
     var accountEmail by mutableStateOf<String?>(null)
-    var sharing by mutableStateOf(false)
         private set
+    var sharing by mutableStateOf(false)
         private set
     /** Mail al que se mandó el código (paso 2 del login). */
     var codeSentTo by mutableStateOf<String?>(null)
