@@ -252,6 +252,13 @@ private fun PlaylistScreen(vm: SurcoViewModel, player: PlayerConnection, id: Str
     }
     val items = remember(detail) { detail.songs.mapIndexed { i, s -> s.toMediaItem(detail.id, i, detail.videos.getOrNull(i)) } }
     val summary = vm.playlists.firstOrNull { it.id == id }
+    // Las que coinciden (título, artista o álbum, sin mayúsculas ni
+    // tildes: lo decide el núcleo, igual que en la PC). Tocar una pone a
+    // sonar la playlist entera desde esa.
+    val shown = remember(detail, query) {
+        if (query.isBlank()) detail.songs.indices.toList()
+        else filterSongs(detail.songs, query).map { it.toInt() }
+    }
     LazyColumn(contentPadding = PaddingValues(bottom = 8.dp)) {
         item {
             Header(detail.name, onBack = { vm.back() }) {
@@ -292,13 +299,6 @@ private fun PlaylistScreen(vm: SurcoViewModel, player: PlayerConnection, id: Str
         }
         if (detail.songs.isNotEmpty()) {
             item(key = "playlist-search") { PlaylistSearch(query, onChange = { query = it }) }
-        }
-        // Las que coinciden (título, artista o álbum, sin mayúsculas ni
-        // tildes: lo decide el núcleo, igual que en la PC). Tocar una pone a
-        // sonar la playlist entera desde esa.
-        val shown = remember(detail, query) {
-            if (query.isBlank()) detail.songs.indices.toList()
-            else filterSongs(detail.songs, query).map { it.toInt() }
         }
         if (shown.isEmpty() && detail.songs.isNotEmpty()) {
             item(key = "playlist-no-matches") {
