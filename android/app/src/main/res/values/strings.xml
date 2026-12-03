@@ -135,4 +135,7 @@
     <string name="recs_retry">Reintentar</string>
     <string name="language">Idioma</string>
     <string name="language_system">Automático (el del teléfono)</string>
+    <string name="playlist_search">Buscar en la playlist</string>
+    <string name="playlist_no_matches">Nada coincide con «%1$s».</string>
+    <string name="clear">Borrar</string>
 </resources>
