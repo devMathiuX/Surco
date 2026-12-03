@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 /// Las canciones de una playlist. Tocar una pone a sonar la playlist desde ahí.
 /// Los videos que faltan se eligen en segundo plano (para las portadas).
@@ -53,8 +54,13 @@ struct PlaylistView: View {
         .navigationTitle(detail.map(title) ?? "")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            if id != "favoritos" {
-                Menu {
+            Menu {
+                if detail?.songs.isEmpty == false {
+                    Button(tr("share_link"), systemImage: "square.and.arrow.up") {
+                        Task { await share() }
+                    }
+                }
+                if id != "favoritos" {
                     if detail?.editable == true {
                         Button(tr("rename"), systemImage: "pencil") {
                             newName = detail?.name ?? ""
@@ -62,9 +68,9 @@ struct PlaylistView: View {
                         }
                     }
                     Button(tr("remove"), systemImage: "trash", role: .destructive) { confirmRemove = true }
-                } label: {
-                    Image(systemName: "ellipsis.circle")
                 }
+            } label: {
+                Image(systemName: "ellipsis.circle")
             }
         }
         .alert(tr("rename"), isPresented: $renaming) {
@@ -120,6 +126,18 @@ struct PlaylistView: View {
         .padding(.horizontal, 20)
         .padding(.top, 12)
         .padding(.bottom, 14)
+    }
+
+    /// Sube la playlist y abre el menú de compartir del sistema con el link.
+    private func share() async {
+        guard let url = await model.sharePlaylist(id) else { return }
+        let text = trf("share_text", detail?.name ?? "", url.absoluteString)
+        let sheet = UIActivityViewController(activityItems: [text], applicationActivities: nil)
+        guard let scene = UIApplication.shared.connectedScenes.first(where: { $0.activationState == .foregroundActive }) as? UIWindowScene,
+              var top = scene.keyWindow?.rootViewController else { return }
+        while let next = top.presentedViewController { top = next }
+        sheet.popoverPresentationController?.sourceView = top.view
+        top.present(sheet, animated: true)
     }
 
     private func load() {

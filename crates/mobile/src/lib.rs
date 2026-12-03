@@ -22,6 +22,7 @@ use surco_storage::Store;
 mod account;
 mod library;
 mod recs;
+mod share;
 
 pub use account::SyncSummary;
 pub use library::{Home, PlayedSong, FAV_ID, OWN_SOURCE};
@@ -511,6 +512,9 @@ impl Core {
     /// Importa una playlist de Spotify (link, URI o ID) o de YouTube /
     /// YouTube Music (link con `list=`) y la guarda.
     pub async fn import_spotify(&self, link: String) -> Result<ImportResult> {
+        if surco_storage::share::parse_code(&link).is_some() {
+            return self.open_shared(link).await;
+        }
         if let Some(list) = surco_provider::youtube_playlist_id(&link) {
             return self.import_youtube(&list).await;
         }

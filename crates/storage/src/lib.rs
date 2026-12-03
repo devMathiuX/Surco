@@ -11,6 +11,7 @@
 //! como marca (`deleted = 1`, sin canciones) para que el borrado llegue a los
 //! otros equipos.
 
+pub mod share;
 mod sync;
 
 use std::path::Path;

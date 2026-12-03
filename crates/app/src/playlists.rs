@@ -599,6 +599,11 @@ impl Surco {
         )]
         .spacing(2);
         options = options.push(option(
+            tr!("Compartir link", "Share link").into(),
+            Message::SharePlaylist(index),
+            false,
+        ));
+        options = options.push(option(
             tr!("Quitar playlist", "Remove playlist").into(),
             Message::AskRemovePlaylist(Some(index)),
             true,
@@ -619,7 +624,7 @@ impl Surco {
         .padding(14)
         .width(PLAYLIST_MENU_WIDTH)
         .style(theme::dialog);
-        let size = Size::new(PLAYLIST_MENU_WIDTH, 64.0 + 2.0 * 37.0);
+        let size = Size::new(PLAYLIST_MENU_WIDTH, 64.0 + 3.0 * 37.0);
         self.anchored(card, size, Message::PlaylistMenu(None))
     }
 

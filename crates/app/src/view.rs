@@ -732,6 +732,18 @@ impl Surco {
         let mut actions = row![].spacing(4).align_y(Alignment::Center);
         actions = actions.push(tip(
             button(icons::icon(
+                Kind::Share,
+                theme::colors().text_secondary,
+                16.0,
+            ))
+            .on_press(Message::SharePlaylist(index))
+            .padding(7)
+            .style(theme::icon_button)
+            .into(),
+            tr!("Compartir link", "Share link"),
+        ));
+        actions = actions.push(tip(
+            button(icons::icon(
                 Kind::Close,
                 theme::colors().text_secondary,
                 16.0,

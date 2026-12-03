@@ -234,6 +234,22 @@ impl Client {
             .await?;
         check(r).await.map(drop)
     }
+
+    /// Llama una función SQL con argumentos y devuelve lo que responde. Sin
+    /// sesión va como anónimo (solo funciones abiertas a `anon`).
+    pub async fn call(&self, s: Option<&Session>, name: &str, args: &Value) -> Result<Value> {
+        let path = format!("/rest/v1/rpc/{name}");
+        let req = match s {
+            Some(s) => self.authed(Method::POST, &path, s),
+            None => self.request(Method::POST, &path),
+        };
+        let r = check(req.body(args.to_string()).send().await?).await?;
+        let text = r.text().await?;
+        if text.trim().is_empty() {
+            return Ok(Value::Null);
+        }
+        Ok(serde_json::from_str(&text)?)
+    }
 }
 
 /// Codifica un valor para la query (los `+` de las zonas horarias, `:`…).

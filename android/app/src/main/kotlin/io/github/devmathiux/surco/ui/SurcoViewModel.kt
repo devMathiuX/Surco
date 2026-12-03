@@ -87,6 +87,8 @@ class SurcoViewModel(private val app: Application) : AndroidViewModel(app) {
 
     // ── Cuenta ──
     var accountEmail by mutableStateOf<String?>(null)
+    var sharing by mutableStateOf(false)
+        private set
         private set
     /** Mail al que se mandó el código (paso 2 del login). */
     var codeSentTo by mutableStateOf<String?>(null)
@@ -364,6 +366,25 @@ class SurcoViewModel(private val app: Application) : AndroidViewModel(app) {
                 notice = e.message ?: str(R.string.import_failed)
             } finally {
                 importing = false
+            }
+        }
+    }
+
+    /** Sube la playlist y devuelve su link (para el menú de compartir). */
+    fun share(id: String, onLink: (String) -> Unit) {
+        if (sharing) return
+        if (accountEmail == null) {
+            notice = str(R.string.share_needs_account)
+            return
+        }
+        sharing = true
+        viewModelScope.launch {
+            try {
+                onLink(core.sharePlaylist(id))
+            } catch (e: Exception) {
+                notice = str(R.string.share_failed) + (e.message?.let { ": $it" } ?: "")
+            } finally {
+                sharing = false
             }
         }
     }

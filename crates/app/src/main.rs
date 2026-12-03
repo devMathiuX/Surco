@@ -28,6 +28,7 @@ mod resume;
 mod search;
 mod settings;
 mod settings_view;
+mod share;
 mod sized;
 mod skeleton;
 mod smooth;
@@ -65,6 +66,9 @@ const SEEK_STEP: f32 = 5.0;
 /// Runtime de tokio para la red y los procesos hijos (yt-dlp).
 static RUNTIME: OnceLock<tokio::runtime::Runtime> = OnceLock::new();
 
+/// Link de playlist compartida con el que se abrió Surco (`surco://p/…`).
+static START_LINK: OnceLock<String> = OnceLock::new();
+
 /// Caché de audio en uso, para borrar la precarga al cerrar Surco.
 static AUDIO_CACHE: std::sync::Mutex<Option<AudioCache>> = std::sync::Mutex::new(None);
 
@@ -73,6 +77,14 @@ fn main() -> anyhow::Result<()> {
     // leer así mientras hay un único hilo.
     greeting::init();
     gpu::choose_backend();
+    // Abierto desde un link de playlist: si Surco ya estaba abierto, el link
+    // va a esa ventana y esta instancia termina acá.
+    if let Some(code) = share::code_from_args() {
+        if share::forward(&code) {
+            return Ok(());
+        }
+        let _ = START_LINK.set(code);
+    }
     // El guard vacía el log en disco al salir.
     let _log_guard = init_logging();
     tracing::info!(
@@ -421,6 +433,12 @@ enum Message {
     RemovePlaylist(usize),
     /// Pedir confirmación para quitar una playlist (`None` cancela).
     AskRemovePlaylist(Option<usize>),
+    /// Compartir la playlist con un link.
+    SharePlaylist(usize),
+    PlaylistShared(share::SharedResult),
+    /// Abrir una playlist compartida (código del link).
+    OpenShared(String),
+    SharedOpened(share::OpenedResult),
     FocusImport,
     PlayTrack(usize, usize),
     Resolved(String, Result<Match, String>),
@@ -682,6 +700,10 @@ impl Surco {
                 resume,
                 // Sincronizar al abrir (si hay cuenta).
                 Task::done(Message::Account(account::AccountMsg::Tick)),
+                match START_LINK.get() {
+                    Some(code) => Task::done(Message::OpenShared(code.clone())),
+                    None => Task::none(),
+                },
             ]),
         )
     }
@@ -828,6 +850,21 @@ impl Surco {
             }
             Message::CsvPicked(None) => {}
             Message::Imported(result) => return self.imported(result),
+            Message::SharePlaylist(i) => return self.share_playlist(i),
+            Message::PlaylistShared(r) => return self.on_playlist_shared(r),
+            Message::OpenShared(code) => {
+                // Llegó de un link: la ventana pasa al frente (aunque estuviera
+                // en la bandeja).
+                let front = match self.hidden.take() {
+                    Some(id) => Task::batch([
+                        window::set_mode(id, window::Mode::Windowed),
+                        window::gain_focus(id),
+                    ]),
+                    None => window::oldest().and_then(window::gain_focus),
+                };
+                return Task::batch([front, self.open_shared(code)]);
+            }
+            Message::SharedOpened(r) => return self.on_shared_opened(r),
             Message::SelectPlaylist(None) => return self.go_home(),
             Message::SelectPlaylist(Some(i)) => {
                 if self.renaming.as_ref().is_some_and(|(r, _)| *r != i) {
@@ -1157,6 +1194,9 @@ impl Surco {
         if input.is_empty() || self.importing {
             return Task::none();
         }
+        if let Some(code) = surco_storage::share::parse_code(&input) {
+            return self.open_shared(code);
+        }
         let Some(rt) = RUNTIME.get() else {
             return Task::none();
         };
@@ -1168,8 +1208,8 @@ impl Surco {
             self.notice = Some(Notice {
                 error: true,
                 text: tr!(
-                    "Eso no parece un link de playlist de Spotify o YouTube, ni un archivo .csv.",
-                    "That doesn't look like a Spotify or YouTube playlist link, or a .csv file."
+                    "Eso no parece un link de playlist de Spotify, YouTube o Surco, ni un archivo .csv.",
+                    "That doesn't look like a Spotify, YouTube or Surco playlist link, or a .csv file."
                 )
                 .into(),
             });
@@ -1223,7 +1263,10 @@ impl Surco {
     }
 
     fn subscription(&self) -> Subscription<Message> {
-        let mut subs = vec![keyboard::listen().filter_map(on_key)];
+        let mut subs = vec![
+            keyboard::listen().filter_map(on_key),
+            Subscription::run(share::listen),
+        ];
         if cfg!(windows) {
             subs.push(window::close_requests().map(Message::CloseRequested));
             subs.push(Subscription::run(tray::events));

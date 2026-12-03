@@ -26,6 +26,8 @@ final class AppModel {
     @ObservationIgnored private var syncLoop: Task<Void, Never>?
     /// Aviso corto abajo de la pantalla.
     var notice: String?
+    /// Playlist que llegó por un link de Surco y hay que abrir en Biblioteca.
+    var openRequest: String?
 
     /// Para las capturas del CI: qué pantalla abrir y con qué datos.
     let env = ProcessInfo.processInfo.environment
@@ -88,6 +90,29 @@ final class AppModel {
         } catch {
             notice = "\(tr("import_failed")): \(message(error))"
             return nil
+        }
+    }
+
+    /// Sube la playlist y devuelve su link para compartir (pide cuenta).
+    func sharePlaylist(_ id: String) async -> URL? {
+        guard let core else { return nil }
+        guard accountEmail != nil else {
+            notice = tr("share_needs_account")
+            return nil
+        }
+        do {
+            return URL(string: try await core.sharePlaylist(id: id))
+        } catch {
+            notice = "\(tr("share_failed")): \(message(error))"
+            return nil
+        }
+    }
+
+    /// Abrió un link de playlist compartida (surco://p/…): la suma y la abre.
+    func openLink(_ url: URL) async {
+        guard let core, core.isSharedLink(link: url.absoluteString) else { return }
+        if let playlist = await importPlaylist(url.absoluteString) {
+            openRequest = playlist.id
         }
     }
 

@@ -1,5 +1,6 @@
 package io.github.devmathiux.surco.ui
 
+import android.content.Intent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -34,6 +35,7 @@ import androidx.compose.material.icons.filled.LibraryMusic
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material3.AlertDialog
@@ -56,6 +58,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -246,6 +249,17 @@ private fun PlaylistScreen(vm: SurcoViewModel, player: PlayerConnection, id: Str
     LazyColumn(contentPadding = PaddingValues(bottom = 8.dp)) {
         item {
             Header(detail.name, onBack = { vm.back() }) {
+                if (detail.songs.isNotEmpty()) {
+                    val context = LocalContext.current
+                    IconButton(onClick = {
+                        vm.share(detail.id) { link ->
+                            val send = Intent(Intent.ACTION_SEND)
+                                .setType("text/plain")
+                                .putExtra(Intent.EXTRA_TEXT, context.getString(R.string.share_text, detail.name, link))
+                            context.startActivity(Intent.createChooser(send, null))
+                        }
+                    }) { Icon(Icons.Filled.Share, stringResource(R.string.share_link), tint = P.textSecondary) }
+                }
                 if (!vm.isFavoritesPlaylist(detail.id)) {
                     IconButton(onClick = { renaming = true }) { Icon(Icons.Filled.Edit, stringResource(R.string.rename), tint = P.textSecondary) }
                 }

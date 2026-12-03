@@ -42,6 +42,8 @@ pub enum Kind {
     /// Favorita (corazón vacío) y ya favorita (lleno).
     Heart,
     HeartOn,
+    /// Compartir (tres puntos unidos).
+    Share,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -223,6 +225,20 @@ impl<Message> canvas::Program<Message> for Icon {
                     frame.fill(&heart, self.color);
                 } else {
                     frame.stroke(&heart, line(1.8));
+                }
+            }
+            Kind::Share => {
+                frame.stroke(
+                    &Path::new(|b| {
+                        b.move_to(p(8.3, 10.9));
+                        b.line_to(p(15.7, 6.6));
+                        b.move_to(p(8.3, 13.1));
+                        b.line_to(p(15.7, 17.4));
+                    }),
+                    line(1.7),
+                );
+                for (x, y) in [(6.0, 12.0), (18.0, 5.3), (18.0, 18.7)] {
+                    frame.fill(&Path::circle(p(x, y), 2.6 * s), self.color);
                 }
             }
             Kind::Edit => {

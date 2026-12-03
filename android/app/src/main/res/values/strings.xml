@@ -18,6 +18,10 @@
     <string name="import_button">Importar playlist</string>
     <string name="imported">Se importó «%1$s» (%2$d canciones)</string>
     <string name="import_failed">No se pudo importar</string>
+    <string name="share_link">Compartir link</string>
+    <string name="share_needs_account">Para compartir una playlist necesitás una cuenta (Ajustes › Cuenta). Para abrir un link no hace falta.</string>
+    <string name="share_failed">No se pudo compartir</string>
+    <string name="share_text">Escuchá «%1$s» en Surco: %2$s</string>
     <string name="library_empty">Todavía no hay playlists. Pegá el link de una playlist de Spotify o YouTube, o compartila a Surco desde esas apps.</string>
     <plurals name="songs">
         <item quantity="one">%d canción</item>

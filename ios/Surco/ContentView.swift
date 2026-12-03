@@ -33,6 +33,11 @@ struct ContentView: View {
                         .environment(model)
                 }
                 .overlay(alignment: .top) { NoticeView() }
+                // Links de playlists compartidas: a Biblioteca, y se abre ahí.
+                .onOpenURL { url in
+                    tab = 2
+                    Task { await model.openLink(url) }
+                }
                 .task {
                     // Capturas del CI: poner a sonar el primer resultado.
                     if model.env["SURCO_SCREEN"] == "player", let q = model.env["SURCO_QUERY"],
