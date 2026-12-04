@@ -2,6 +2,7 @@ package io.github.devmathiux.surco.playback
 
 import android.app.PendingIntent
 import android.content.Intent
+import android.os.SystemClock
 import android.util.Log
 import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
@@ -18,6 +19,7 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.DefaultAudioSink
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.exoplayer.source.ShuffleOrder
 import androidx.media3.session.DefaultMediaNotificationProvider
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
@@ -86,6 +88,28 @@ class PlaybackService : MediaSessionService() {
     @Volatile
     private var sleepEnd = false
 
+    /**
+     * Transición entre canciones: dos reproductores que se turnan. Mientras
+     * uno termina su canción bajando el volumen, el otro (el de reserva) ya
+     * arrancó la siguiente subiéndolo, y pasa a ser el de la sesión.
+     */
+    private lateinit var standby: ExoPlayer
+
+    /** El que está terminando su canción durante la transición. */
+    private var outgoing: ExoPlayer? = null
+    private var fadeFrom = 0L
+    private var fadeLen = 0L
+
+    /** Para qué cola quedó preparado el de reserva (ver [standbyKey]). */
+    private var standbyFor: String? = null
+
+    private val audioAttributes = AudioAttributes.Builder()
+        .setUsage(C.USAGE_MEDIA)
+        .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
+        .build()
+
+    private lateinit var newPlayer: (Boolean) -> ExoPlayer
+
     /** Video desde el que se pidieron parecidas por última vez. */
     private var radioSeed: String? = null
     private var radioJob: kotlinx.coroutines.Job? = null
@@ -123,19 +147,19 @@ class PlaybackService : MediaSessionService() {
                 .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
                 .build()
         }
-        val player = ExoPlayer.Builder(this, renderers)
-            .setMediaSourceFactory(DefaultMediaSourceFactory(this).setDataSourceFactory(dataSource))
-            .setAudioAttributes(
-                AudioAttributes.Builder()
-                    .setUsage(C.USAGE_MEDIA)
-                    .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
-                    .build(),
-                /* handleAudioFocus = */ true,
-            )
-            .setHandleAudioBecomingNoisy(true)
-            .setWakeMode(C.WAKE_MODE_NETWORK)
-            .build()
-        player.addListener(Listener(player))
+        // Solo el de la sesión maneja el foco de audio (si no, al arrancar
+        // el de reserva el otro lo perdería y se pausaría).
+        newPlayer = { focus ->
+            ExoPlayer.Builder(this, renderers)
+                .setMediaSourceFactory(DefaultMediaSourceFactory(this).setDataSourceFactory(dataSource))
+                .setAudioAttributes(audioAttributes, focus)
+                .setHandleAudioBecomingNoisy(true)
+                .setWakeMode(C.WAKE_MODE_NETWORK)
+                .build()
+                .also { it.addListener(Listener(it)) }
+        }
+        val player = newPlayer(true)
+        standby = newPlayer(false)
         Mix.load(core)
         // Lo que sonaba la última vez, en pausa donde quedó.
         QueueState.load(filesDir)?.let { saved ->
@@ -166,13 +190,14 @@ class PlaybackService : MediaSessionService() {
     private suspend fun volumeLoop() {
         var sinceSave = 0L
         while (kotlinx.coroutines.currentCoroutineContext().isActive) {
-            val player = session?.player
-            if (player == null || !player.isPlaying) {
+            val player = session?.player as? ExoPlayer
+            if (player == null || (!player.isPlaying && outgoing == null)) {
                 delay(500)
                 continue
             }
-            delay(100)
-            sinceSave += 100
+            val step = if (Mix.crossfadeMs > 0) 50L else 100L
+            delay(step)
+            sinceSave += step
             if (sinceSave >= SAVE_EVERY_MS) {
                 sinceSave = 0
                 saveQueue()
@@ -183,17 +208,144 @@ class PlaybackService : MediaSessionService() {
                 val left = sleepAt - now
                 if (left <= 0) {
                     player.pause()
+                    finishFade()
                     setSleep(0, false)
                     continue
                 }
                 if (left < SLEEP_FADE_MS) sleepFade = left.toFloat() / SLEEP_FADE_MS
             }
-            val item = player.currentMediaItem
-            val norm = if (Mix.normalize) io.github.devmathiux.surco.core.normalizeGain(item?.mediaId?.let(loudness::get)) else 1f
-            val fade = Mix.fade(player.currentPosition, player.duration.takeIf { it > 0 } ?: 0L)
-            val target = (norm * fade * sleepFade).coerceIn(0f, 1f)
+            crossfadeStep(player)
+            var fadeIn = 1f
+            outgoing?.let { out ->
+                // Si se pausó durante la transición, la que terminaba se corta.
+                if (!player.playWhenReady) {
+                    finishFade()
+                    return@let
+                }
+                val x = ((SystemClock.elapsedRealtime() - fadeFrom).toFloat() / fadeLen).coerceIn(0f, 1f)
+                fadeIn = Mix.curve(x)
+                out.volume = (gain(out) * Mix.curve(1f - x) * sleepFade).coerceIn(0f, 1f)
+                if (x >= 1f || out.playbackState == Player.STATE_ENDED) finishFade()
+            }
+            val target = (gain(player) * fadeIn * sleepFade).coerceIn(0f, 1f)
             if (kotlin.math.abs(player.volume - target) > 0.004f) player.volume = target
         }
+    }
+
+    /** Volumen parejo de lo que suena en un reproductor. */
+    private fun gain(player: Player): Float =
+        if (Mix.normalize) {
+            io.github.devmathiux.surco.core.normalizeGain(player.currentMediaItem?.mediaId?.let(loudness::get))
+        } else {
+            1f
+        }
+
+    /** Si se puede hacer la transición hacia la siguiente. */
+    private fun canCrossfade(player: ExoPlayer, fade: Long): Boolean =
+        fade > 0 && player.isPlaying && !sleepEnd &&
+            player.repeatMode != Player.REPEAT_MODE_ONE &&
+            player.nextMediaItemIndex != C.INDEX_UNSET &&
+            player.duration != C.TIME_UNSET && player.duration > fade * 3
+
+    /** La cola tal como está: si cambia, hay que volver a preparar el de reserva. */
+    private fun standbyKey(player: ExoPlayer): String {
+        val next = player.nextMediaItemIndex
+        return listOf(
+            player.currentMediaItem?.mediaId, next, player.mediaItemCount,
+            player.getMediaItemAt(next).mediaId, player.shuffleModeEnabled, player.repeatMode,
+        ).joinToString("|")
+    }
+
+    /**
+     * Prepara la siguiente en el de reserva unos segundos antes y, cuando
+     * quedan los segundos de la transición, la arranca.
+     */
+    private fun crossfadeStep(player: ExoPlayer) {
+        if (outgoing != null) return
+        val fade = Mix.crossfadeMs
+        if (!canCrossfade(player, fade)) {
+            if (standbyFor != null && !player.isPlaying) dropStandby()
+            return
+        }
+        val left = player.duration - player.currentPosition
+        val key = standbyKey(player)
+        if (standbyFor != null && standbyFor != key) dropStandby()
+        if (left <= fade + PREPARE_AHEAD_MS && standbyFor == null) prepareStandby(player, key)
+        if (left <= fade && left > MIN_FADE_MS && standbyFor == key &&
+            standby.playbackState == Player.STATE_READY
+        ) {
+            startFade(player, left.coerceAtMost(fade))
+        }
+    }
+
+    /** Copia la cola en el de reserva, parada en la siguiente y en silencio. */
+    private fun prepareStandby(player: ExoPlayer, key: String) {
+        val items = (0 until player.mediaItemCount).map(player::getMediaItemAt)
+        standby.playWhenReady = false
+        standby.volume = 0f
+        standby.setMediaItems(items, player.nextMediaItemIndex, 0)
+        standby.repeatMode = player.repeatMode
+        if (player.shuffleModeEnabled) {
+            // El mismo orden aleatorio, así sigue igual después del cambio.
+            val order = shuffleOrder(player)
+            if (order.size == items.size) {
+                standby.setShuffleOrder(ShuffleOrder.DefaultShuffleOrder(order.toIntArray(), System.nanoTime()))
+            }
+        }
+        standby.shuffleModeEnabled = player.shuffleModeEnabled
+        standby.prepare()
+        standbyFor = key
+    }
+
+    private fun shuffleOrder(player: Player): List<Int> {
+        val timeline = player.currentTimeline
+        val out = mutableListOf<Int>()
+        var i = timeline.getFirstWindowIndex(true)
+        while (i != C.INDEX_UNSET && out.size <= timeline.windowCount) {
+            out.add(i)
+            i = timeline.getNextWindowIndex(i, Player.REPEAT_MODE_OFF, true)
+        }
+        return out
+    }
+
+    private fun dropStandby() {
+        standbyFor = null
+        standby.stop()
+        standby.clearMediaItems()
+    }
+
+    /**
+     * Arranca la transición: el de reserva empieza la siguiente y pasa a ser
+     * el de la sesión (notificación, controles, cola). El otro termina su
+     * canción bajando el volumen y queda de reserva.
+     */
+    private fun startFade(player: ExoPlayer, length: Long) {
+        val incoming = standby
+        standbyFor = null
+        outgoing = player
+        standby = player
+        fadeFrom = SystemClock.elapsedRealtime()
+        fadeLen = length.coerceAtLeast(1)
+        player.setAudioAttributes(audioAttributes, false)
+        incoming.setAudioAttributes(audioAttributes, true)
+        incoming.volume = 0f
+        incoming.play()
+        session?.player = incoming
+        // La que termina se queda solo con su canción: no pasa a otra.
+        val index = player.currentMediaItemIndex
+        if (index + 1 < player.mediaItemCount) player.removeMediaItems(index + 1, player.mediaItemCount)
+        if (index > 0) player.removeMediaItems(0, index)
+        player.repeatMode = Player.REPEAT_MODE_OFF
+        transitioned(incoming.currentMediaItem, Player.MEDIA_ITEM_TRANSITION_REASON_AUTO)
+    }
+
+    /** Terminó la transición (o se cortó): el que bajaba queda parado. */
+    private fun finishFade() {
+        val out = outgoing ?: return
+        outgoing = null
+        out.stop()
+        out.clearMediaItems()
+        out.volume = 0f
     }
 
     /** Guarda la cola para seguir donde quedó al volver a abrir. */
@@ -240,7 +392,7 @@ class PlaybackService : MediaSessionService() {
         saveQueue()
         scope.cancel()
         session?.run {
-            player.release()
+            setOf(player, standby, outgoing).filterNotNull().forEach { it.release() }
             release()
         }
         session = null
@@ -336,44 +488,58 @@ class PlaybackService : MediaSessionService() {
         }
     }
 
+    /** Empezó a sonar otro elemento en el reproductor de la sesión. */
+    private fun transitioned(mediaItem: MediaItem?, reason: Int) {
+        currentId = mediaItem?.mediaId
+        if (mediaItem == null) return
+        val id = mediaItem.mediaId
+        // Cola nueva (otra playlist, otra búsqueda): la radio arranca de cero.
+        if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED) radioSeed = null
+        // Cada vez que empieza a sonar (también al repetir) cuenta en el historial.
+        recorded.remove(id)
+        retries.remove(id)
+        val playable = mediaItem.localConfiguration?.uri?.let(Playable::parse)
+        // Si ya se había cargado de antemano, se anota ahora.
+        if (playable != null && videos.containsKey(id)) recordIfCurrent(id, playable)
+        videoOf(mediaItem)?.let(played::add)
+        mediaItem.mediaMetadata.title?.let { playedTitles.add(it.toString()) }
+        extendQueue()
+        saveQueue()
+    }
+
     private inner class Listener(private val player: ExoPlayer) : Player.Listener {
+        /** Es el de la sesión (no el de reserva ni el que está terminando). */
+        private val active get() = player === session?.player
+
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
-            currentId = mediaItem?.mediaId
-            if (mediaItem == null) return
-            val id = mediaItem.mediaId
-            // Cola nueva (otra playlist, otra búsqueda): la radio arranca de cero.
-            if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED) radioSeed = null
-            // Cada vez que empieza a sonar (también al repetir) cuenta en el historial.
-            recorded.remove(id)
-            retries.remove(id)
-            val playable = mediaItem.localConfiguration?.uri?.let(Playable::parse)
-            // Si ya se había cargado de antemano, se anota ahora.
-            if (playable != null && videos.containsKey(id)) recordIfCurrent(id, playable)
-            videoOf(mediaItem)?.let(played::add)
-            mediaItem.mediaMetadata.title?.let { playedTitles.add(it.toString()) }
-            extendQueue()
-            saveQueue()
+            if (active) transitioned(mediaItem, reason)
         }
 
         override fun onIsPlayingChanged(isPlaying: Boolean) {
-            if (!isPlaying) saveQueue()
+            if (active && !isPlaying) saveQueue()
         }
 
         override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
             // Temporizador "al terminar esta canción": ya pausó, se apaga.
-            if (reason == Player.PLAY_WHEN_READY_CHANGE_REASON_END_OF_MEDIA_ITEM && sleepEnd) {
+            if (active && reason == Player.PLAY_WHEN_READY_CHANGE_REASON_END_OF_MEDIA_ITEM && sleepEnd) {
                 setSleep(0, false)
             }
         }
 
         override fun onRepeatModeChanged(repeatMode: Int) {
-            if (repeatMode == Player.REPEAT_MODE_OFF) {
+            if (active && repeatMode == Player.REPEAT_MODE_OFF) {
                 radioSeed = null
                 extendQueue()
             }
         }
 
         override fun onPlayerError(error: PlaybackException) {
+            if (!active) {
+                // Falló la de reserva (no hay transición) o la que terminaba.
+                Log.w(TAG, "falló el reproductor de la transición", error)
+                if (player === outgoing) finishFade() else if (player === standby) dropStandby()
+                return
+            }
             val id = player.currentMediaItem?.mediaId ?: return
             val http = generateSequence(error.cause) { it.cause }
                 .filterIsInstance<HttpDataSource.InvalidResponseCodeException>()
@@ -453,6 +619,10 @@ class PlaybackService : MediaSessionService() {
         private const val RADIO_BATCH = 15
         /** Cada cuánto se guarda la cola mientras suena. */
         private const val SAVE_EVERY_MS = 10_000L
+        /** El de reserva empieza a cargar la siguiente estos ms antes de la transición. */
+        private const val PREPARE_AHEAD_MS = 15_000L
+        /** Con menos de esto por delante ya no se hace la transición. */
+        private const val MIN_FADE_MS = 1_000L
         /** El temporizador baja el volumen en estos últimos ms. */
         private const val SLEEP_FADE_MS = 10_000L
     }

@@ -26,16 +26,8 @@ object Mix {
     }
 
     /**
-     * Nivel de la transición (0-1) en la posición `pos` de una canción de
-     * `duration` ms: sube al empezar y baja al terminar, con curva de
-     * potencia constante.
+     * Curva de potencia constante (0-1): a mitad de la transición las dos
+     * canciones suenan a ~0,7 cada una y el volumen total no baja.
      */
-    fun fade(pos: Long, duration: Long): Float {
-        val f = crossfadeMs
-        if (f <= 0 || duration <= 0 || duration < f * 3) return 1f
-        val edge = minOf(pos, duration - pos).coerceAtLeast(0)
-        if (edge >= f) return 1f
-        val x = edge.toFloat() / f
-        return kotlin.math.sin(x * Math.PI.toFloat() / 2)
-    }
+    fun curve(level: Float): Float = kotlin.math.sin(level.coerceIn(0f, 1f) * Math.PI.toFloat() / 2)
 }
