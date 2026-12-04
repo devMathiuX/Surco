@@ -123,6 +123,8 @@ pub const SYNCED_SETTINGS: &[&str] = &[
     "equalizer",
     "autoplay",
     "covers_in_list",
+    "normalize",
+    "crossfade",
 ];
 
 /// Cuántas entradas de historial se guardan como máximo.

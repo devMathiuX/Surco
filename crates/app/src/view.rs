@@ -105,6 +105,10 @@ impl Surco {
             .flatten()
         {
             Some(card)
+        } else if let Some(card) = self.view_sleep_menu() {
+            Some(card)
+        } else if let Some(p) = self.sort_menu {
+            Some(self.view_sort_menu(p))
         } else if let Some(menu) = &self.song_menu {
             Some(self.view_song_menu(menu))
         } else if let Some(i) = self.playlist_menu {
@@ -730,6 +734,14 @@ impl Surco {
             .into()
         };
         let mut actions = row![].spacing(4).align_y(Alignment::Center);
+        if p.tracks.len() > 1 {
+            actions = actions.push(
+                button(text(tr!("Ordenar", "Sort")).size(theme::SIZE_S))
+                    .on_press(Message::SortMenu(Some(index)))
+                    .padding([6, 10])
+                    .style(theme::ghost_button),
+            );
+        }
         actions = actions.push(tip(
             button(icons::icon(
                 Kind::Share,
@@ -766,6 +778,9 @@ impl Surco {
         .spacing(4);
 
         let query = self.filter.as_deref().unwrap_or("");
+        // Mover canciones arrastrando: solo con la lista completa (sin filtro).
+        let can_drag = query.trim().is_empty() && p.tracks.len() > 1;
+        let drag = self.drag.filter(|d| d.list == DragList::Playlist);
         let shown: Vec<(usize, &Track)> = p
             .tracks
             .iter()
@@ -805,12 +820,48 @@ impl Surco {
                 .into(),
                 _ => Space::new().into(),
             };
-            let number = container(text(i + 1).size(theme::SIZE_S).style(if playing {
-                theme::accent_text
+            // Sin filtro, el número es también el agarre para arrastrar la
+            // canción a otro lugar (al pasar el mouse se ve el agarre).
+            let number: Element<'_, Message> = if can_drag {
+                let grip = self.is_hovered(t) || drag.is_some_and(|d| d.from == i);
+                let label: Element<'_, Message> = if grip {
+                    icons::glyph(Kind::Grip, theme::colors().text_secondary, 16.0)
+                } else {
+                    text(i + 1)
+                        .size(theme::SIZE_S)
+                        .style(if playing {
+                            theme::accent_text
+                        } else {
+                            theme::secondary_text
+                        })
+                        .into()
+                };
+                tooltip(
+                    mouse_area(container(label).width(40).center_y(Length::Fill))
+                        .on_press(Message::DragStart(DragList::Playlist, i))
+                        .on_release(Message::DragEnd)
+                        .interaction(if drag.is_some() {
+                            mouse::Interaction::Grabbing
+                        } else {
+                            mouse::Interaction::Grab
+                        }),
+                    container(
+                        text(tr!("Arrastrá para mover", "Drag to move")).size(theme::SIZE_S),
+                    )
+                    .padding(6)
+                    .style(theme::card),
+                    tooltip::Position::Right,
+                )
+                .into()
             } else {
-                theme::secondary_text
-            }))
-            .width(40);
+                container(text(i + 1).size(theme::SIZE_S).style(if playing {
+                    theme::accent_text
+                } else {
+                    theme::secondary_text
+                }))
+                .width(40)
+                .into()
+            };
             let cover: Element<'_, Message> = if self.settings.covers_in_list && !theme::minimal() {
                 match self.video_of((index, i)).and_then(|v| self.covers.get(v)) {
                     Some(h) => image(h.clone())
@@ -870,6 +921,19 @@ impl Surco {
             .width(Length::Fill)
             .height(ROW_HEIGHT - theme::row_gap() as f32)
             .style(theme::song_row(playing));
+            // Destino del arrastre: la fila se marca con el borde de acento.
+            let row: Element<'_, Message> = match drag {
+                Some(d) => {
+                    let target = d.to == i && d.from != i;
+                    mouse_area(
+                        container(row).style(theme::queue_row(false, target, d.from == i)),
+                    )
+                    .on_enter(Message::DragOver(DragList::Playlist, i))
+                    .on_release(Message::DragEnd)
+                    .into()
+                }
+                None => row.into(),
+            };
             let row = column![row, Space::new().height(theme::row_gap())];
             crate::search::with_menu(row, t, Some((index, i)))
         }));
@@ -1262,6 +1326,14 @@ impl Surco {
         let Some(TrackRes::Done(m)) = self.resolution(track) else {
             return None;
         };
+        if m.candidates.len() < 2 {
+            return Some(
+                text(tr!("Buscando otros videos…", "Looking for other videos…"))
+                    .size(theme::SIZE_S)
+                    .style(theme::secondary_text)
+                    .into(),
+            );
+        }
         let mut list = Column::new().spacing(2);
         for c in &m.candidates {
             let chosen = c.candidate.id == m.youtube_id;

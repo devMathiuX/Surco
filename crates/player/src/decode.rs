@@ -48,6 +48,12 @@ pub(crate) struct Shared {
     finished: AtomicBool,
     /// Muestras entregadas al callback (incluye el offset del último seek).
     played: AtomicU64,
+    /// Cuánto más fuerte que la referencia suena (dB), para el volumen parejo.
+    loudness: Mutex<Option<f32>>,
+    /// Pedido de bajar el volumen hasta cero en tantos cuadros (transición).
+    fade_out: AtomicU64,
+    /// Canción que entra mezclada durante la transición (ver [`RingSource`]).
+    incoming: Mutex<Option<Box<RingSource>>>,
 }
 
 impl Shared {
@@ -65,6 +71,10 @@ impl Shared {
         self.stop.store(true, Ordering::SeqCst);
     }
 
+    pub(crate) fn stopped(&self) -> bool {
+        self.stop.load(Ordering::SeqCst)
+    }
+
     pub(crate) fn played_samples(&self) -> u64 {
         self.played.load(Ordering::Relaxed)
     }
@@ -77,6 +87,37 @@ impl Shared {
     /// `true` cuando ya se decodificó y se reprodujo todo.
     pub(crate) fn drained(&self) -> bool {
         self.finished.load(Ordering::SeqCst) && self.buf().is_empty()
+    }
+
+    /// Muestras decodificadas que todavía no sonaron.
+    pub(crate) fn buffered(&self) -> usize {
+        self.buf().len()
+    }
+
+    pub(crate) fn set_loudness(&self, db: Option<f32>) {
+        *self.loudness.lock().unwrap_or_else(|e| e.into_inner()) = db;
+    }
+
+    fn loudness(&self) -> Option<f32> {
+        *self.loudness.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// Transición: esta canción baja hasta callarse en `frames` cuadros y
+    /// `next` entra mezclada (con su propia subida). La salida sigue con
+    /// `next` cuando esta termina.
+    pub(crate) fn crossfade_into(&self, next: RingSource, frames: u64) {
+        *self.incoming.lock().unwrap_or_else(|e| e.into_inner()) = Some(Box::new(next));
+        self.fade_out.store(frames.max(1), Ordering::SeqCst);
+    }
+
+    /// Recupera la canción entrante si la salida todavía no la tomó (esta
+    /// terminó justo antes de la transición).
+    pub(crate) fn take_incoming(&self) -> Option<RingSource> {
+        self.incoming
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .take()
+            .map(|b| *b)
     }
 }
 
@@ -444,6 +485,10 @@ impl Trimmer {
 }
 
 /// Fuente de rodio que lee del buffer compartido. Nunca bloquea.
+///
+/// Durante una transición también mezcla la canción siguiente (`incoming`)
+/// y, cuando la propia termina, sigue entregando solo esa: así la salida de
+/// rodio no ve ningún corte y la pausa afecta a las dos.
 pub(crate) struct RingSource {
     shared: Arc<Shared>,
     /// Saca esta fuente de la salida sin parar el decodificador.
@@ -455,6 +500,14 @@ pub(crate) struct RingSource {
     channels: NonZero<u16>,
     rate: NonZero<u32>,
     eq: crate::eq::Filters,
+    /// Nivel de la transición (0-1) y cuánto cambia por cuadro.
+    level: f32,
+    step: f32,
+    /// Ya se aplicó el pedido de bajar (`Shared::fade_out`).
+    fading_out: bool,
+    /// La canción propia ya no da más audio (terminó o se calló).
+    own_done: bool,
+    incoming: Option<Box<RingSource>>,
 }
 
 impl RingSource {
@@ -469,7 +522,19 @@ impl RingSource {
             channels: NonZero::new(spec.channels)?,
             rate: NonZero::new(spec.rate)?,
             eq: crate::eq::Filters::new(),
+            level: 1.0,
+            step: 0.0,
+            fading_out: false,
+            own_done: false,
+            incoming: None,
         })
+    }
+
+    /// Arranca en silencio y sube hasta el volumen normal en `frames` cuadros.
+    pub(crate) fn fade_in(mut self, frames: u64) -> Self {
+        self.level = 0.0;
+        self.step = 1.0 / frames.max(1) as f32;
+        self
     }
 
     fn refill(&mut self) -> bool {
@@ -482,23 +547,67 @@ impl RingSource {
         self.local.extend(buf.drain(..n));
         drop(buf);
         self.eq.process(&mut self.local, ch, self.spec.rate);
+        self.apply_gain(ch);
         self.idx = 0;
         self.shared.played.fetch_add(n as u64, Ordering::Relaxed);
+        // Entre lotes (en el borde de un cuadro) se suma la canción entrante.
+        self.take_incoming();
         n > 0
     }
-}
 
-impl Iterator for RingSource {
-    type Item = f32;
+    fn take_incoming(&mut self) {
+        if self.incoming.is_none() {
+            self.incoming = self
+                .shared
+                .incoming
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .take();
+        }
+    }
 
-    fn next(&mut self) -> Option<f32> {
-        if self.shared.stop.load(Ordering::Relaxed) || self.cancel.load(Ordering::Relaxed) {
+    /// Volumen parejo y la curva de la transición, cuadro por cuadro.
+    fn apply_gain(&mut self, ch: usize) {
+        if !self.fading_out {
+            let frames = self.shared.fade_out.load(Ordering::Relaxed);
+            if frames > 0 {
+                self.fading_out = true;
+                self.step = -self.level.max(0.01) / frames as f32;
+            }
+        }
+        let gain = crate::mix::gain_for(self.shared.loudness());
+        if self.step == 0.0 {
+            if gain != 1.0 {
+                self.local.iter_mut().for_each(|s| *s *= gain);
+            }
+            return;
+        }
+        for frame in self.local.chunks_mut(ch.max(1)) {
+            self.level = (self.level + self.step).clamp(0.0, 1.0);
+            let g = gain * crate::mix::fade_curve(self.level);
+            frame.iter_mut().for_each(|s| *s *= g);
+        }
+        if self.step > 0.0 && self.level >= 1.0 {
+            // Terminó de subir.
+            self.step = 0.0;
+        } else if self.step < 0.0 && self.level <= 0.0 {
+            // Se calló: el decodificador puede parar.
+            self.own_done = true;
+            self.shared.stop();
+        }
+    }
+
+    /// Siguiente muestra de la canción propia.
+    fn next_own(&mut self) -> Option<f32> {
+        if self.own_done || self.shared.stop.load(Ordering::Relaxed) {
+            self.own_done = true;
             return None;
         }
         // Un seek invalida lo que quedaba en el lote local.
         let need_refill = self.idx >= self.local.len() || self.shared_generation_changed();
         if need_refill && !self.refill() {
             if self.shared.finished.load(Ordering::SeqCst) {
+                self.own_done = true;
                 return None;
             }
             // Buffer vacío (red lenta): silencio en vez de bloquear.
@@ -507,6 +616,26 @@ impl Iterator for RingSource {
         let s = self.local[self.idx];
         self.idx += 1;
         Some(s)
+    }
+}
+
+impl Iterator for RingSource {
+    type Item = f32;
+
+    fn next(&mut self) -> Option<f32> {
+        if self.cancel.load(Ordering::Relaxed) {
+            return None;
+        }
+        let own = self.next_own();
+        if own.is_none() {
+            // Terminó justo cuando empezaba la transición: igual sigue la otra.
+            self.take_incoming();
+        }
+        match (&mut self.incoming, own) {
+            (None, own) => own,
+            (Some(inc), Some(s)) => Some(s + inc.next().unwrap_or(0.0)),
+            (Some(inc), None) => inc.next(),
+        }
     }
 }
 
@@ -585,6 +714,36 @@ mod tests {
         let (z, r) = t.feed(&block(&[0.3]), 2, 0);
         assert_eq!((z, r), (8, 0..2));
         assert_eq!(t.pending, 0);
+    }
+
+    fn filled(frames: usize, value: f32) -> Arc<Shared> {
+        let shared = Arc::new(Shared::default());
+        shared.buf().extend(std::iter::repeat_n(value, frames * 2));
+        shared.finished.store(true, Ordering::SeqCst);
+        shared
+    }
+
+    #[test]
+    fn crossfade_mixes_then_continues_with_the_next() {
+        let spec = AudioSpec {
+            channels: 2,
+            rate: 1000,
+        };
+        let old = filled(10_000, 0.5);
+        let new = filled(20_000, 0.25);
+        let mut out = RingSource::new(Arc::clone(&old), spec).unwrap();
+        // Suena un poco sola, después entra la otra en 4000 cuadros.
+        // (Sin comparar valores exactos: otras pruebas cambian el ecualizador global.)
+        let first: Vec<f32> = out.by_ref().take(2000).collect();
+        let incoming = RingSource::new(Arc::clone(&new), spec).unwrap().fade_in(4000);
+        old.crossfade_into(incoming, 4000);
+        let rest: Vec<f32> = out.collect();
+        // La transición empieza en el lote siguiente (cada `BATCH` muestras):
+        // la vieja baja mezclada con la nueva y se calla; la nueva suena entera.
+        assert_eq!(first.len() + rest.len(), BATCH + 20_000 * 2);
+        assert!(rest.iter().all(|s| s.is_finite()));
+        assert!(old.stopped(), "la vieja se calló y paró");
+        assert!(new.drained());
     }
 
     #[test]

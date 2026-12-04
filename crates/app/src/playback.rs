@@ -169,6 +169,56 @@ impl Surco {
         (i < len).then_some((p, i))
     }
 
+    /// Cambia el orden de las canciones de la playlist `p` (ordenar o
+    /// arrastrar) y lo guarda. Si es la que suena, la cola sigue el orden
+    /// nuevo desde la canción que suena.
+    pub(crate) fn reorder_playlist(
+        &mut self,
+        p: usize,
+        change: impl FnOnce(&mut Vec<Track>),
+    ) -> Task<Message> {
+        let Some((playlist, source)) = self.playlists.get_mut(p) else {
+            return Task::none();
+        };
+        let old = playlist.tracks.clone();
+        change(&mut playlist.tracks);
+        if playlist.tracks == old {
+            return Task::none();
+        }
+        let (playlist, source) = (playlist.clone(), source.clone());
+        self.persist_playlist(&playlist, &source);
+        // El selector de video apunta a posiciones viejas.
+        if self.choosing.is_some_and(|(cp, _)| cp == p) {
+            self.choosing = None;
+            self.chooser_popup = false;
+        }
+        if let Some(a) = self.active.as_mut().filter(|a| a.origin == Some(p)) {
+            let now = a.queue.current().and_then(|i| a.tracks.get(i)).cloned();
+            match now {
+                // La cola es justo la playlist: se rearma con el orden nuevo.
+                Some(now) if a.tracks == old => {
+                    let start = playlist
+                        .tracks
+                        .iter()
+                        .position(|t| *t == now)
+                        .unwrap_or(0);
+                    a.queue = Queue::new(
+                        playlist.tracks.len(),
+                        start,
+                        a.queue.shuffle(),
+                        a.queue.repeat(),
+                        seed(),
+                    );
+                    a.tracks = playlist.tracks.clone();
+                }
+                // Tiene canciones agregadas a mano: sigue como estaba.
+                _ => a.origin = None,
+            }
+        }
+        self.update_preload();
+        self.prefetch()
+    }
+
     /// El usuario eligió la canción `i` de la playlist `p`.
     pub(crate) fn play_track(&mut self, p: usize, i: usize) -> Task<Message> {
         let Some(tracks) = self.playlists.get(p).map(|(pl, _)| pl.tracks.clone()) else {
@@ -249,7 +299,10 @@ impl Surco {
 
     /// Le dice al motor qué pre-cargar: la siguiente de la cola, si ya está resuelta.
     pub(crate) fn update_preload(&mut self) {
-        let next = self.active.as_ref().and_then(|a| {
+        // Con el temporizador "al terminar esta canción" no se pre-carga:
+        // la siguiente no tiene que arrancar sola.
+        let hold = self.sleep_at_end_of_song();
+        let next = self.active.as_ref().filter(|_| !hold).and_then(|a| {
             let i = a.queue.peek_next()?;
             self.video_of_track(a.tracks.get(i)?)
         });
@@ -340,6 +393,10 @@ impl Surco {
             // Un video suelto (panel de prueba) terminó: radio automática.
             let ended = matches!(self.status.state, PlayerState::Idle)
                 && matches!(old.state, PlayerState::Playing | PlayerState::Paused);
+            if ended && self.sleep_at_end_of_song() {
+                self.sleep_song_ended();
+                return Task::none();
+            }
             if ended && self.settings.autoplay {
                 return self.start_radio(true);
             }
@@ -372,6 +429,12 @@ impl Surco {
             PlayerState::Idle
                 if matches!(old.state, PlayerState::Playing | PlayerState::Paused) =>
             {
+                if self.sleep_at_end_of_song() {
+                    // Queda la siguiente cargada, en pausa.
+                    let next = self.advance_auto();
+                    self.sleep_song_ended();
+                    return next;
+                }
                 return self.advance_auto();
             }
             PlayerState::Error(e) if !matches!(old.state, PlayerState::Error(_)) => {
@@ -486,6 +549,29 @@ impl Surco {
                 Task::none()
             }
         }
+    }
+
+    /// Abriendo el selector de una canción sin otros videos (de la radio, de
+    /// una playlist compartida): se buscan.
+    pub(crate) fn research_if_needed(&mut self, at: (usize, usize)) -> Task<Message> {
+        let Some(track) = self.track(at).cloned() else {
+            return Task::none();
+        };
+        let key = cache_key(&track);
+        let enough = matches!(self.resolutions.get(&key), Some(TrackRes::Done(m)) if m.candidates.len() > 1);
+        let (false, Some(resolver), Some(rt)) = (enough, self.resolver.clone(), RUNTIME.get()) else {
+            return Task::none();
+        };
+        let job = rt.spawn(async move { resolver.research(&track).await });
+        Task::perform(
+            async move {
+                match job.await {
+                    Ok(r) => r.map_err(|e| e.to_string()),
+                    Err(e) => Err(e.to_string()),
+                }
+            },
+            move |result| Message::Researched(key.clone(), result),
+        )
     }
 
     /// El usuario eligió otro video para la canción del selector.

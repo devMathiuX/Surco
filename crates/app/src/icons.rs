@@ -44,6 +44,8 @@ pub enum Kind {
     HeartOn,
     /// Compartir (tres puntos unidos).
     Share,
+    /// Temporizador para dormir (luna).
+    Sleep,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -226,6 +228,30 @@ impl<Message> canvas::Program<Message> for Icon {
                 } else {
                     frame.stroke(&heart, line(1.8));
                 }
+            }
+            Kind::Sleep => {
+                // Luna creciente: el borde de un círculo grande y, por dentro,
+                // el de uno más chico corrido arriba a la derecha.
+                use iced::widget::canvas::path::Arc;
+                use iced::Radians;
+                frame.fill(
+                    &Path::new(|b| {
+                        b.arc(Arc {
+                            center: p(12.0, 12.0),
+                            radius: 9.0 * s,
+                            start_angle: Radians(0.0875),
+                            end_angle: Radians(4.625),
+                        });
+                        b.arc(Arc {
+                            center: p(16.85, 7.15),
+                            radius: 7.0 * s,
+                            start_angle: Radians(3.776),
+                            end_angle: Radians(0.936),
+                        });
+                        b.close();
+                    }),
+                    self.color,
+                );
             }
             Kind::Share => {
                 frame.stroke(

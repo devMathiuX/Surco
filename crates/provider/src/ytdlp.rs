@@ -83,6 +83,10 @@ pub struct StreamInfo {
     /// `User-Agent` con el que yt-dlp pidió la URL: hay que mandar el mismo
     /// al bajarla, o YouTube puede contestar 403.
     pub user_agent: Option<String>,
+    /// Cuánto más fuerte (dB, positivo) o más bajo que la referencia de
+    /// YouTube (-14 LUFS) suena el audio. Solo lo da el pedido directo; con
+    /// yt-dlp no se sabe.
+    pub loudness_db: Option<f32>,
 }
 
 impl StreamInfo {
@@ -712,6 +716,7 @@ fn parse_stream_info(out: &str) -> Result<StreamInfo> {
             .and_then(|d| d.parse::<f64>().ok())
             .filter(|d| d.is_finite() && *d >= 0.0)
             .map(Duration::from_secs_f64),
+        loudness_db: None,
     })
 }
 

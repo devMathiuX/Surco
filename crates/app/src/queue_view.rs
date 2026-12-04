@@ -109,6 +109,12 @@ impl Surco {
         let Some(Drag { list, from, to }) = self.drag.take() else {
             return Task::none();
         };
+        if list == DragList::Playlist {
+            let Some(p) = self.selected else {
+                return Task::none();
+            };
+            return self.reorder_playlist(p, |t| surco_core::move_item(t, from, to));
+        }
         if list == DragList::Sidebar {
             // Sin moverse es un clic: abrir la playlist.
             if from == to {

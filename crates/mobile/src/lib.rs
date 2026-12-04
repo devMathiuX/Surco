@@ -297,6 +297,9 @@ pub struct Stream {
     pub duration_secs: Option<u64>,
     /// Segundos que le quedan a la URL antes de vencer.
     pub expires_in_secs: u64,
+    /// Cuánto más fuerte que la referencia de YouTube suena (dB), para el
+    /// volumen parejo (ver [`normalize_gain`]).
+    pub loudness_db: Option<f32>,
 }
 
 /// Un pedazo del audio (ver [`Core::read_audio`]).
@@ -622,6 +625,18 @@ impl Core {
         Ok(m.into())
     }
 
+    /// Videos posibles para una canción, para elegir otro. Si llegó sin
+    /// candidatos (de una playlist compartida, de una recomendada…), los busca.
+    pub async fn video_options(&self, song: Song) -> Result<Resolved> {
+        let track = Track::from(song);
+        if let Some(m) = self.resolver.cached(&track).filter(|m| m.candidates.len() > 1) {
+            return Ok(m.into());
+        }
+        let m = self.resolver.research(&track).await?;
+        self.store()?.save_match(&cache_key(&track), &m)?;
+        Ok(m.into())
+    }
+
     /// El usuario eligió otro video para la canción.
     pub fn choose_video(&self, song: Song, youtube_id: String) -> Result<Resolved> {
         let track = Track::from(song);
@@ -761,6 +776,18 @@ fn to_stream(info: StreamInfo, ttl: Duration) -> Stream {
         user_agent: info.user_agent,
         duration_secs: info.duration.map(|d| d.as_secs()),
         expires_in_secs: ttl.as_secs(),
+        loudness_db: info.loudness_db,
+    }
+}
+
+/// Volumen (0-1) para un audio que suena `loudness_db` por encima de la
+/// referencia, con el volumen parejo prendido: lo más fuerte se baja hasta la
+/// referencia, lo más bajo queda igual. El mismo cálculo que la PC.
+#[uniffi::export]
+pub fn normalize_gain(loudness_db: Option<f32>) -> f32 {
+    match loudness_db {
+        Some(db) if db.is_finite() && db > 0.0 => 10.0_f32.powf(-db.min(20.0) / 20.0),
+        _ => 1.0,
     }
 }
 

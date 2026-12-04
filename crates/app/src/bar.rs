@@ -234,15 +234,16 @@ impl Surco {
 }
 
 impl Surco {
-    /// Botones de la derecha antes del volumen: cambiar el video, radio y cola.
-    fn right_buttons(&self) -> [Element<'_, Message>; 3] {
+    /// Botones de la derecha antes del volumen: cambiar el video,
+    /// temporizador, radio y cola.
+    fn right_buttons(&self) -> [Element<'_, Message>; 4] {
         let s = &self.status;
         let at = self.now_in_playlist();
         let now = self.now_track();
         // Derecha: cambiar el video (si el match no es el correcto) y volumen.
         let change: Element<'_, Message> = match (at, now.and_then(|t| self.resolution(t))) {
-            // Las de la radio no tienen otros candidatos.
-            (Some(at), Some(TrackRes::Done(m))) if !m.candidates.is_empty() => tooltip(
+            // Si no tiene otros candidatos (radio, compartida), se buscan al abrir.
+            (Some(at), Some(TrackRes::Done(_))) => tooltip(
                 button(icons::icon(Kind::SwapVideo, theme::colors().text, 20.0))
                     .on_press(Message::OpenChooserPopup(at))
                     .padding(5)
@@ -305,7 +306,7 @@ impl Surco {
         .padding(6)
         .style(theme::side_button)
         .into();
-        [change, radio.into(), queue]
+        [change, self.sleep_button(), radio.into(), queue]
     }
 
     /// Ícono de volumen: clic mutea. En modo compacto, pasar el mouse abre

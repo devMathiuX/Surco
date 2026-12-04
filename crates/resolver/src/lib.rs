@@ -208,6 +208,23 @@ impl Resolver {
             return Ok(m);
         }
 
+        let ranked = self.search_ranked(track).await?;
+        let best = ranked.first().ok_or(Error::NoResults)?;
+        let m = Match {
+            youtube_id: best.candidate.id.clone(),
+            score: best.score,
+            manual: false,
+            candidates: ranked,
+        };
+        tracing::info!(title = %track.title, id = %m.youtube_id, score = m.score, "canción resuelta");
+        if let Ok(mut cache) = self.cache.lock() {
+            cache.insert(cache_key(track), m.clone());
+        }
+        Ok(m)
+    }
+
+    /// Busca y ordena los candidatos de una canción (sin tocar la caché).
+    async fn search_ranked(&self, track: &Track) -> Result<Vec<Scored>> {
         let query = build_query(track);
         let mut candidates = match self.searcher.search(&query, SEARCH_RESULTS).await {
             Ok(c) => c,
@@ -234,14 +251,42 @@ impl Resolver {
             }
         }
 
-        let best = ranked.first().ok_or(Error::NoResults)?;
-        let m = Match {
-            youtube_id: best.candidate.id.clone(),
-            score: best.score,
-            manual: false,
-            candidates: ranked,
+        Ok(ranked)
+    }
+
+    /// Vuelve a buscar los candidatos de una canción para poder elegir otro
+    /// video, sin cambiar el elegido. Sirve para las que llegaron sin
+    /// candidatos (de la radio, de una playlist compartida, agregadas desde
+    /// una recomendación).
+    pub async fn research(&self, track: &Track) -> Result<Match> {
+        let _permit = self
+            .limit
+            .acquire()
+            .await
+            .map_err(|e| Error::Search(e.to_string()))?;
+        let mut ranked = self.search_ranked(track).await?;
+        let m = match self.cached(track) {
+            Some(mut m) => {
+                // El elegido queda primero aunque no haya salido en la búsqueda.
+                if let Some(i) = ranked.iter().position(|c| c.candidate.id == m.youtube_id) {
+                    let current = ranked.remove(i);
+                    ranked.insert(0, current);
+                } else if let Some(current) = m.candidates.iter().find(|c| c.candidate.id == m.youtube_id) {
+                    ranked.insert(0, current.clone());
+                }
+                m.candidates = ranked;
+                m
+            }
+            None => {
+                let best = ranked.first().ok_or(Error::NoResults)?;
+                Match {
+                    youtube_id: best.candidate.id.clone(),
+                    score: best.score,
+                    manual: false,
+                    candidates: ranked,
+                }
+            }
         };
-        tracing::info!(%query, id = %m.youtube_id, score = m.score, "canción resuelta");
         if let Ok(mut cache) = self.cache.lock() {
             cache.insert(cache_key(track), m.clone());
         }
@@ -372,5 +417,25 @@ mod tests {
         assert!(m.manual && !m.is_doubtful());
         assert!(r.choose(&t, "nope").is_none());
         assert_eq!(r.cached(&t).unwrap().youtube_id, "cover");
+    }
+
+    #[tokio::test]
+    async fn research_fills_candidates_and_keeps_the_choice() {
+        let r = Resolver::new(fake());
+        let t = track("Song", "Artist", 200, "abc");
+        // Llegó sin candidatos (por ejemplo, de una playlist compartida).
+        r.seed([(
+            cache_key(&t),
+            Match {
+                youtube_id: "shared".into(),
+                score: 90,
+                manual: false,
+                candidates: Vec::new(),
+            },
+        )]);
+        let m = r.research(&t).await.unwrap();
+        assert_eq!(m.youtube_id, "shared");
+        assert!(m.candidates.len() >= 3);
+        assert!(r.choose(&t, "good").is_some());
     }
 }
