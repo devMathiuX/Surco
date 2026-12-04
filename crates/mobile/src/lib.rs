@@ -124,6 +124,19 @@ pub struct Song {
     pub spotify_id: Option<String>,
 }
 
+/// Posiciones (desde 0) de las canciones que coinciden con lo buscado dentro
+/// de una playlist: título, artistas y álbum, sin mayúsculas ni tildes, cada
+/// palabra en algún lado. Igual que el buscador de la playlist en la PC.
+#[uniffi::export]
+pub fn filter_songs(songs: &[Song], query: &str) -> Vec<u32> {
+    songs
+        .iter()
+        .enumerate()
+        .filter(|(_, s)| surco_core::song_matches(&s.title, &s.artists, s.album.as_deref(), query))
+        .map(|(i, _)| i as u32)
+        .collect()
+}
+
 impl From<Track> for Song {
     fn from(t: Track) -> Self {
         Self {

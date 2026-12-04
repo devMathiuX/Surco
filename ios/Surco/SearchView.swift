@@ -1,6 +1,7 @@
 import SwiftUI
 
 /// Buscador de YouTube: tocar un resultado lo pone a sonar con radio atrás.
+/// Busca mientras se escribe (después de una pausa corta, como en la PC).
 struct SearchView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.palette) private var p
@@ -11,6 +12,11 @@ struct SearchView: View {
     @State private var filter = 0
     @State private var searching = false
     @State private var error: String?
+    /// Lo último que se buscó, para no repetir la búsqueda al volver a la pestaña.
+    @State private var searched = ""
+
+    /// Pausa al escribir antes de buscar (la misma que en la PC).
+    private static let typingPause = Duration.milliseconds(400)
 
     var body: some View {
         NavigationStack {
@@ -55,17 +61,18 @@ struct SearchView: View {
             .navigationTitle(tr("nav_search"))
             .searchable(text: $query, prompt: tr("search_hint"))
             .searchSuggestions {
-                ForEach(suggestions, id: \.self) { s in
-                    Label(s, systemImage: "magnifyingglass").searchCompletion(s)
+                // Las sugerencias tapan los resultados: solo mientras no hay.
+                if results.isEmpty && artists.isEmpty {
+                    ForEach(suggestions, id: \.self) { s in
+                        Label(s, systemImage: "magnifyingglass").searchCompletion(s)
+                    }
                 }
             }
-            .onSubmit(of: .search) { Task { await search() } }
-            .task(id: query) { await suggest() }
+            .task(id: query) { await live() }
         }
         .task {
             if model.env["SURCO_SCREEN"] == "search", let q = model.env["SURCO_QUERY"], results.isEmpty {
                 query = q
-                await search()
             }
         }
     }
@@ -133,7 +140,6 @@ struct SearchView: View {
         Button {
             query = artist.name
             filter = 1
-            Task { await search() }
         } label: {
             HStack(spacing: 12) {
                 Image(systemName: "person.fill")
@@ -153,30 +159,57 @@ struct SearchView: View {
         .padding(.horizontal, 20)
     }
 
-    private func search() async {
-        guard let core = model.core, !query.isEmpty else { return }
+    /// Cada vez que cambia el texto: espera a que se deje de escribir y
+    /// busca. Si se sigue escribiendo, SwiftUI cancela esta tarea y la
+    /// búsqueda nueva reemplaza a la vieja.
+    private func live() async {
+        let text = query.trimmingCharacters(in: .whitespaces)
+        if text.isEmpty {
+            results = []
+            artists = []
+            suggestions = []
+            error = nil
+            searched = ""
+            return
+        }
+        guard text != searched else { return }
+        try? await Task.sleep(for: Self.typingPause)
+        guard !Task.isCancelled else { return }
+        await withTaskGroup(of: Void.self) { group in
+            group.addTask { await suggest(text) }
+            group.addTask { await search(text) }
+        }
+    }
+
+    private func search(_ text: String) async {
+        guard let core = model.core else { return }
         searching = true
-        error = nil
-        suggestions = []
         defer { searching = false }
         do {
-            async let videos = core.searchVideos(query: query, limit: 25)
-            async let found = core.searchArtists(query: query, limit: 10)
-            results = try await videos
-            artists = (try? await found) ?? []
+            async let videos = core.searchVideos(query: text, limit: 25)
+            async let found = core.searchArtists(query: text, limit: 10)
+            let newResults = try await videos
+            let newArtists = (try? await found) ?? []
+            // Llegó tarde: ya se escribió otra cosa.
+            guard !Task.isCancelled else { return }
+            results = newResults
+            artists = newArtists
+            error = nil
+            searched = text
         } catch {
+            guard !Task.isCancelled else { return }
             self.error = message(error)
         }
     }
 
-    private func suggest() async {
-        guard let core = model.core, query.count >= 2 else {
+    private func suggest(_ text: String) async {
+        guard let core = model.core, text.count >= 2 else {
             suggestions = []
             return
         }
-        try? await Task.sleep(for: .milliseconds(250))
+        let found = (try? await core.suggestions(query: text, lang: Lang.current)) ?? []
         guard !Task.isCancelled else { return }
-        suggestions = (try? await core.suggestions(query: query, lang: Lang.current)) ?? []
+        suggestions = found
     }
 }
 

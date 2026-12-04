@@ -1375,32 +1375,7 @@ pub(crate) fn format_bytes(b: u64) -> String {
 
 /// ¿La canción coincide con la búsqueda? (sin distinguir mayúsculas ni tildes)
 pub fn matches_filter(track: &Track, query: &str) -> bool {
-    let q = fold(query);
-    if q.is_empty() {
-        return true;
-    }
-    let hay = fold(&format!(
-        "{} {} {}",
-        track.title,
-        track.artists.join(" "),
-        track.album.as_deref().unwrap_or("")
-    ));
-    q.split_whitespace().all(|w| hay.contains(w))
-}
-
-fn fold(s: &str) -> String {
-    s.chars()
-        .flat_map(char::to_lowercase)
-        .map(|c| match c {
-            'á' | 'à' | 'ä' | 'â' => 'a',
-            'é' | 'è' | 'ë' | 'ê' => 'e',
-            'í' | 'ì' | 'ï' | 'î' => 'i',
-            'ó' | 'ò' | 'ö' | 'ô' => 'o',
-            'ú' | 'ù' | 'ü' | 'û' => 'u',
-            'ñ' => 'n',
-            c => c,
-        })
-        .collect()
+    track.matches(query)
 }
 
 /// Nombre corto del origen de una playlist importada.

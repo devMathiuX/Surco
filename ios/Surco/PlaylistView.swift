@@ -12,6 +12,8 @@ struct PlaylistView: View {
     @State private var renaming = false
     @State private var newName = ""
     @State private var confirmRemove = false
+    /// Lo que se busca dentro de la playlist (como en la PC).
+    @State private var query = ""
     /// Recomendadas al final (parecidas a canciones de la playlist).
     @State private var recs: [Video] = []
     @State private var recsState = RecsState.idle
@@ -25,7 +27,15 @@ struct PlaylistView: View {
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 4) {
                         header(detail)
-                        ForEach(Array(detail.songs.enumerated()), id: \.offset) { i, song in
+                        if !detail.songs.isEmpty {
+                            searchField
+                        }
+                        let shown = shownIndices(detail)
+                        if shown.isEmpty, !detail.songs.isEmpty {
+                            note(trf("playlist_no_matches", query.trimmingCharacters(in: .whitespaces)))
+                        }
+                        ForEach(shown, id: \.self) { i in
+                            let song = detail.songs[i]
                             let item = QueueItem(song: song, video: detail.videos[safe: i] ?? nil, playlistId: detail.id)
                             let current = model.player?.current?.playlistId == detail.id
                                 && model.player?.current?.title == song.title
@@ -61,11 +71,11 @@ struct PlaylistView: View {
                     }
                 }
                 if id != "favoritos" {
-                    if detail?.editable == true {
-                        Button(tr("rename"), systemImage: "pencil") {
-                            newName = detail?.name ?? ""
-                            renaming = true
-                        }
+                    // Cualquier playlist se puede renombrar (también las
+                    // importadas), menos favoritas.
+                    Button(tr("rename"), systemImage: "pencil") {
+                        newName = detail?.name ?? ""
+                        renaming = true
                     }
                     Button(tr("remove"), systemImage: "trash", role: .destructive) { confirmRemove = true }
                 }
@@ -94,6 +104,38 @@ struct PlaylistView: View {
         .task(id: detail?.videos.contains { $0 != nil } ?? false) {
             if recsState == .idle { await loadRecs() }
         }
+    }
+
+    /// Buscador dentro de la playlist: título, artista o álbum, sin
+    /// mayúsculas ni tildes (lo decide el núcleo, igual que en la PC).
+    private var searchField: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "magnifyingglass").foregroundStyle(p.secondary)
+            TextField(tr("playlist_search"), text: $query)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+                .submitLabel(.search)
+                .foregroundStyle(p.text)
+            if !query.isEmpty {
+                Button { query = "" } label: {
+                    Image(systemName: "xmark.circle.fill").foregroundStyle(p.secondary)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(tr("clear"))
+            }
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 10)
+        .background(p.raised, in: RoundedRectangle(cornerRadius: p.radius == 0 ? 0 : 12, style: .continuous))
+        .padding(.horizontal, 20)
+        .padding(.bottom, 8)
+    }
+
+    /// Las canciones que se ven: todas, o las que coinciden con lo buscado.
+    /// Tocar una pone a sonar la playlist entera desde esa.
+    private func shownIndices(_ d: PlaylistDetail) -> [Int] {
+        if query.trimmingCharacters(in: .whitespaces).isEmpty { return Array(d.songs.indices) }
+        return filterSongs(songs: d.songs, query: query).map { Int($0) }
     }
 
     private func title(_ d: PlaylistDetail) -> String { d.id == "favoritos" ? tr("favorites") : d.name }

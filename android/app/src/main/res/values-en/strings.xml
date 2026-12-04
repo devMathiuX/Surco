@@ -139,4 +139,7 @@
     <string name="recs_retry">Retry</string>
     <string name="language">Language</string>
     <string name="language_system">Automatic (the phone\'s)</string>
+    <string name="playlist_search">Search in the playlist</string>
+    <string name="playlist_no_matches">Nothing matches “%1$s”.</string>
+    <string name="clear">Clear</string>
 </resources>

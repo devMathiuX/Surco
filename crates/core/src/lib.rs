@@ -21,6 +21,45 @@ impl Track {
     pub fn main_artist(&self) -> &str {
         self.artists.first().map(String::as_str).unwrap_or_default()
     }
+
+    /// ¿La canción coincide con lo buscado dentro de una playlist? Busca en
+    /// título, artistas y álbum, sin distinguir mayúsculas ni tildes; cada
+    /// palabra tiene que aparecer en algún lado. Vacío coincide con todo.
+    /// La usan la PC, Android y iPhone, así buscan igual.
+    pub fn matches(&self, query: &str) -> bool {
+        song_matches(&self.title, &self.artists, self.album.as_deref(), query)
+    }
+}
+
+/// Lo mismo que [`Track::matches`], con los campos sueltos.
+pub fn song_matches(title: &str, artists: &[String], album: Option<&str>, query: &str) -> bool {
+    let q = fold(query);
+    if q.trim().is_empty() {
+        return true;
+    }
+    let hay = fold(&format!(
+        "{} {} {}",
+        title,
+        artists.join(" "),
+        album.unwrap_or("")
+    ));
+    q.split_whitespace().all(|w| hay.contains(w))
+}
+
+/// Minúsculas y sin tildes, para comparar sin importar cómo se escriba.
+pub fn fold(s: &str) -> String {
+    s.chars()
+        .flat_map(char::to_lowercase)
+        .map(|c| match c {
+            'á' | 'à' | 'ä' | 'â' => 'a',
+            'é' | 'è' | 'ë' | 'ê' => 'e',
+            'í' | 'ì' | 'ï' | 'î' => 'i',
+            'ó' | 'ò' | 'ö' | 'ô' => 'o',
+            'ú' | 'ù' | 'ü' | 'û' => 'u',
+            'ñ' => 'n',
+            c => c,
+        })
+        .collect()
 }
 
 /// Una playlist importada.
@@ -104,6 +143,26 @@ pub fn format_duration(ms: u64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn song_matches_every_word_without_accents() {
+        let artists = vec!["Soda Stereo".to_string()];
+        assert!(song_matches("Canción Animal", &artists, None, "cancion"));
+        assert!(song_matches(
+            "Canción Animal",
+            &artists,
+            None,
+            "SODA animal"
+        ));
+        assert!(song_matches(
+            "Persiana",
+            &artists,
+            Some("Señales"),
+            "senales"
+        ));
+        assert!(!song_matches("Canción Animal", &artists, None, "cerati"));
+        assert!(song_matches("Canción Animal", &artists, None, "  "));
+    }
 
     fn track(artists: &[&str]) -> Track {
         Track {
