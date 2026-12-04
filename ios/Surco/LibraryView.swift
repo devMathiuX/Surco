@@ -27,6 +27,11 @@ struct LibraryView: View {
             }
             .navigationTitle(tr("nav_library"))
             .navigationDestination(for: String.self) { PlaylistView(id: $0) }
+            .onChange(of: model.openRequest, initial: true) { _, id in
+                guard let id else { return }
+                model.openRequest = nil
+                path = NavigationPath([id])
+            }
             .alert(tr("new_playlist"), isPresented: $naming) {
                 TextField(tr("playlist_name"), text: $newName)
                 Button(tr("cancel"), role: .cancel) {}

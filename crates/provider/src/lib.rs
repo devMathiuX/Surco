@@ -117,6 +117,8 @@ pub struct Provider {
     /// De dónde salió la última URL rechazada de cada video (ver
     /// [`invalidate`](Self::invalidate)).
     rejected: Mutex<HashMap<String, Source>>,
+    /// Volumen de cada video respecto de la referencia de YouTube (dB).
+    loudness: Mutex<HashMap<String, f32>>,
 }
 
 impl Provider {
@@ -132,6 +134,7 @@ impl Provider {
             direct_urls: Mutex::new(HashSet::new()),
             direct_failures: AtomicU32::new(0),
             rejected: Mutex::new(HashMap::new()),
+            loudness: Mutex::new(HashMap::new()),
         }
     }
 
@@ -274,7 +277,49 @@ impl Provider {
         Ok(info)
     }
 
+    /// Cuánto más fuerte que la referencia de YouTube suena `video` (dB), si
+    /// se sabe. Se guarda junto al audio en disco para cuando suena de ahí.
+    pub fn loudness(&self, video: &str) -> Option<f32> {
+        if let Some(db) = self.loudness.lock().ok()?.get(video).copied() {
+            return Some(db);
+        }
+        let path = self.loudness_path(video)?;
+        let db = std::fs::read_to_string(path)
+            .ok()?
+            .trim()
+            .parse::<f32>()
+            .ok()?;
+        let db = db.is_finite().then_some(db)?;
+        if let Ok(mut map) = self.loudness.lock() {
+            map.insert(video.to_owned(), db);
+        }
+        Some(db)
+    }
+
+    fn loudness_path(&self, video: &str) -> Option<PathBuf> {
+        let cache = self.audio.as_ref()?;
+        audio_cache::is_video_id(video).then(|| cache.dir().join(format!("{video}.loud")))
+    }
+
+    fn remember_loudness(&self, video: &str, db: f32) {
+        let known = self
+            .loudness
+            .lock()
+            .map(|mut map| map.insert(video.to_owned(), db).is_some())
+            .unwrap_or(true);
+        if known {
+            return;
+        }
+        if let Some(path) = self.loudness_path(video) {
+            let _ = std::fs::create_dir_all(path.parent().unwrap_or(&path));
+            let _ = std::fs::write(path, format!("{db}"));
+        }
+    }
+
     fn remember(&self, video: &str, info: &StreamInfo, source: Source) {
+        if let Some(db) = info.loudness_db {
+            self.remember_loudness(video, db);
+        }
         if let Ok(mut cache) = self.cache.lock() {
             cache.insert(video.to_owned(), (info.clone(), Instant::now()));
         }
@@ -381,6 +426,7 @@ mod tests {
             title: None,
             duration: None,
             user_agent: None,
+            loudness_db: None,
         }
     }
 

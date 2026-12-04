@@ -70,12 +70,29 @@ final class Player {
     private(set) var from = ""
     private(set) var shuffle = false
     private(set) var repeatMode = RepeatMode.off
+    /// Temporizador para dormir: pausar a esta hora…
+    private(set) var sleepAt: Date?
+    /// …o al terminar la canción que suena.
+    private(set) var sleepEnd = false
 
     var current: QueueItem? { index.flatMap { queue.indices.contains($0) ? queue[$0] : nil } }
 
     @ObservationIgnored private let core: Core
     @ObservationIgnored private let loader: AudioLoader
-    @ObservationIgnored private let player = AVPlayer()
+    @ObservationIgnored private var player = AVPlayer()
+    /// Transición: dos AVPlayer que se turnan. Mientras uno termina su
+    /// canción bajando, el de reserva arranca la siguiente subiendo y pasa a
+    /// ser `player`.
+    @ObservationIgnored private var standby = AVPlayer()
+    /// El que está terminando su canción durante la transición.
+    @ObservationIgnored private var outgoing: AVPlayer?
+    @ObservationIgnored private var outgoingGain: Float = 1
+    @ObservationIgnored private var fadeFrom = Date.distantPast
+    @ObservationIgnored private var fadeLen: Double = 1
+    /// Elemento de la cola (y su video) que quedó preparado en el de reserva.
+    @ObservationIgnored private var standbyFor: UUID?
+    @ObservationIgnored private var standbyVideo: String?
+    @ObservationIgnored private var standbyItem: AVPlayerItem?
     @ObservationIgnored private var timeObserver: Any?
     @ObservationIgnored private var endObserver: NSObjectProtocol?
     @ObservationIgnored private var statusObserver: NSKeyValueObservation?
@@ -92,20 +109,56 @@ final class Player {
     @ObservationIgnored private var prefetchTask: Task<Void, Never>?
     @ObservationIgnored private var artworkFor: String?
     @ObservationIgnored private var artwork: MPMediaItemArtwork?
+    /// Volumen parejo: baja lo que YouTube dice que suena más fuerte.
+    @ObservationIgnored var normalize = false
+    /// Segundos de transición entre canciones (0 = sin transición).
+    @ObservationIgnored var crossfade: Double = 0
+    /// Cuánto más fuerte que la referencia suena la canción actual.
+    @ObservationIgnored private var loudnessDb: Float?
+    @ObservationIgnored private var volumeObserver: Any?
+    @ObservationIgnored private var sessionObservers: [NSObjectProtocol] = []
+    /// Una llamada o Siri cortó la música mientras sonaba.
+    @ObservationIgnored private var resumeAfterInterruption = false
+    /// Al cargar, ir a este segundo (cola recuperada, cambio de video).
+    @ObservationIgnored private var pendingSeek: Double = 0
+    /// La próxima canción que cargue queda en pausa (temporizador).
+    @ObservationIgnored private var pauseOnStart = false
+    @ObservationIgnored private var lastSave = Date.distantPast
 
     init(core: Core) {
         self.core = core
         loader = AudioLoader(core: core)
         player.automaticallyWaitsToMinimizeStalling = true
+        standby.automaticallyWaitsToMinimizeStalling = true
         try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .default)
+        attachObservers()
+        repeatMode = RepeatMode(rawValue: UserDefaults.standard.string(forKey: "repeat") ?? "") ?? .off
+        setupRemote()
+        observeSession()
+        restoreQueue()
+        Task { await core.warmUp() }
+    }
+
+    /// La barra (cada 0,5 s) y el volumen (cada 0,1 s) siguen al `player` actual.
+    private func attachObservers() {
         timeObserver = player.addPeriodicTimeObserver(
             forInterval: CMTime(seconds: 0.5, preferredTimescale: 600), queue: .main
         ) { [weak self] time in
             MainActor.assumeIsolated { self?.tick(time) }
         }
-        repeatMode = RepeatMode(rawValue: UserDefaults.standard.string(forKey: "repeat") ?? "") ?? .off
-        setupRemote()
-        Task { await core.warmUp() }
+        // Volumen (parejo, transición, temporizador) más seguido que la barra.
+        volumeObserver = player.addPeriodicTimeObserver(
+            forInterval: CMTime(seconds: 0.1, preferredTimescale: 600), queue: .main
+        ) { [weak self] time in
+            MainActor.assumeIsolated { self?.volumeTick(time) }
+        }
+    }
+
+    private func detachObservers() {
+        if let timeObserver { player.removeTimeObserver(timeObserver) }
+        if let volumeObserver { player.removeTimeObserver(volumeObserver) }
+        timeObserver = nil
+        volumeObserver = nil
     }
 
     // MARK: Cola
@@ -126,6 +179,7 @@ final class Player {
         }
         queue = items
         self.from = from
+        pauseOnStart = false
         radioTask?.cancel()
         radioTask = nil
         load(start)
@@ -201,10 +255,23 @@ final class Player {
     }
 
     func toggle() {
-        guard current != nil else { return }
-        if playing { player.pause() } else { player.play() }
+        guard let index, current != nil else { return }
+        if player.currentItem == nil, !loading {
+            // La cola que quedó de la vez anterior: carga donde había quedado.
+            load(index, at: position)
+            return
+        }
+        if playing {
+            player.pause()
+            finishFade()
+        } else {
+            try? AVAudioSession.sharedInstance().setActive(true)
+            player.play()
+        }
         playing.toggle()
+        resumeAfterInterruption = false
         updateNowPlaying()
+        saveQueue()
     }
 
     func next() {
@@ -218,6 +285,7 @@ final class Player {
         guard index + 1 < queue.count else {
             player.pause()
             playing = false
+            pauseOnStart = false
             return
         }
         load(index + 1)
@@ -239,20 +307,25 @@ final class Player {
     }
 
     func jump(to item: QueueItem) {
+        pauseOnStart = false
         if let i = queue.firstIndex(of: item) { load(i) }
     }
 
     // MARK: Carga
 
-    private func load(_ i: Int) {
+    private func load(_ i: Int, at start: Double = 0) {
         guard queue.indices.contains(i) else { return }
         index = i
         loading = true
         error = nil
-        position = 0
+        position = start
+        pendingSeek = start
+        loudnessDb = nil
         duration = Double(queue[i].song?.durationMs ?? 0) / 1000
         knownDuration = 0
         prefetchTask?.cancel()
+        finishFade()
+        dropStandby()
         player.pause()
         player.replaceCurrentItem(with: nil)
         updateNowPlaying()
@@ -276,17 +349,28 @@ final class Player {
         }
     }
 
-    private func start(video: String, item: QueueItem) {
-        AudioLoader.lastError = nil
+    private func makeItem(video: String) -> AVPlayerItem {
         let asset = AVURLAsset(url: AudioLoader.url(video: video))
         asset.resourceLoader.setDelegate(loader, queue: loader.queue)
-        let playerItem = AVPlayerItem(asset: asset)
+        return AVPlayerItem(asset: asset)
+    }
+
+    /// Pone a sonar un video. Con `prepared`, el ítem ya está cargado en
+    /// `player` (la transición): solo falta anotarlo y seguirlo.
+    private func start(video: String, item: QueueItem, prepared: AVPlayerItem? = nil) {
+        AudioLoader.lastError = nil
+        let playerItem = prepared ?? makeItem(video: video)
         statusObserver = playerItem.observe(\.status) { [weak self] observed, _ in
             let failed = observed.status == .failed
             let message = AudioLoader.lastError ?? observed.error.map { "\($0)" }
+            let ready = observed.status == .readyToPlay
             Task { @MainActor in
                 guard let self else { return }
                 if failed { self.error = message ?? "No se pudo reproducir" }
+                if ready, self.pendingSeek > 0, self.player.currentItem === observed {
+                    self.player.seek(to: CMTime(seconds: self.pendingSeek, preferredTimescale: 600))
+                    self.pendingSeek = 0
+                }
                 self.loading = false
             }
         }
@@ -296,29 +380,57 @@ final class Player {
         ) { [weak self] _ in
             MainActor.assumeIsolated {
                 guard let self else { return }
-                if self.repeatMode == .one { self.seek(to: 0); self.player.play() } else { self.next() }
+                if self.sleepEnd {
+                    // Temporizador "al terminar esta canción": queda lista la
+                    // siguiente, en pausa.
+                    self.sleepEnd = false
+                    if self.repeatMode == .one {
+                        self.seek(to: 0)
+                        self.playing = false
+                        self.updateNowPlaying()
+                    } else {
+                        self.pauseOnStart = true
+                        self.next()
+                    }
+                } else if self.repeatMode == .one {
+                    self.seek(to: 0); self.player.play()
+                } else {
+                    self.next()
+                }
             }
         }
-        try? AVAudioSession.sharedInstance().setActive(true)
-        player.replaceCurrentItem(with: playerItem)
-        player.play()
+        let paused = pauseOnStart && prepared == nil
+        pauseOnStart = false
+        player.volume = volumeFor(time: pendingSeek)
+        if prepared == nil {
+            player.replaceCurrentItem(with: playerItem)
+        } else {
+            loading = false
+        }
+        if !paused {
+            try? AVAudioSession.sharedInstance().setActive(true)
+            player.play()
+        }
         Task { await attachEq(to: playerItem) }
         // La duración de YouTube corta la canción donde termina el audio.
         Task { [weak self] in
-            guard let self,
-                  let secs = try? await self.core.stream(videoId: video, refresh: false).durationSecs,
-                  secs > 0, self.player.currentItem === playerItem else { return }
+            guard let self, let stream = try? await self.core.stream(videoId: video, refresh: false),
+                  self.player.currentItem === playerItem else { return }
+            self.loudnessDb = stream.loudnessDb
+            guard let secs = stream.durationSecs, secs > 0 else { return }
             let real = Double(secs) + 1
             self.knownDuration = real
             self.duration = real
             playerItem.forwardPlaybackEndTime = CMTime(seconds: real, preferredTimescale: 600)
             self.updateNowPlaying()
         }
-        playing = true
+        playing = !paused
+        if paused { loading = false }
         played.insert(video)
         playedTitles.append(item.title)
         try? core.recordPlay(song: item.historySong, playlistId: item.playlistId, youtubeId: video)
         updateNowPlaying()
+        saveQueue()
         extendIfNeeded(seed: video)
         prefetchNext()
     }
@@ -356,6 +468,7 @@ final class Player {
             loading = false
             updateNowPlaying()
         }
+        if playing, Date().timeIntervalSince(lastSave) > 10 { saveQueue() }
     }
 
     /// Baja por adelantado la canción que sigue (eligiendo antes su video si
@@ -376,6 +489,303 @@ final class Player {
             guard !Task.isCancelled, let video else { return }
             await AudioPrefetch.shared.prefetch(video, core: self.core)
         }
+    }
+
+    // MARK: Temporizador para dormir
+
+    /// Pausar en tantos minutos.
+    func setSleep(minutes: Int) {
+        sleepAt = Date().addingTimeInterval(Double(minutes) * 60)
+        sleepEnd = false
+    }
+
+    /// Pausar al terminar la canción que suena.
+    func setSleepAtEnd() {
+        sleepAt = nil
+        sleepEnd = true
+    }
+
+    func cancelSleep() {
+        sleepAt = nil
+        sleepEnd = false
+        player.volume = volumeFor(time: position)
+    }
+
+    // MARK: Cambiar el video
+
+    /// Otro video para una canción: se cambia en la cola y, si es la que
+    /// suena, sigue desde el mismo segundo con el video nuevo.
+    func changeVideo(for song: Song, to video: String) {
+        for i in queue.indices where queue[i].song == song {
+            queue[i].video = video
+        }
+        if let index, queue[index].song == song {
+            load(index, at: position)
+        } else {
+            prefetchNext()
+        }
+    }
+
+    // MARK: Volumen
+
+    /// Volumen de AVPlayer en este segundo de la canción: volumen parejo,
+    /// subida y bajada de la transición y los últimos 10 s del temporizador.
+    private func volumeFor(time t: Double) -> Float {
+        var volume: Float = normalize ? normalizeGain(loudnessDb: loudnessDb) : 1
+        if outgoing != nil {
+            // Transición: la que entra sube mientras la otra baja.
+            volume *= Float(sin(fadeLevel * .pi / 2))
+        }
+        return volume * sleepFade
+    }
+
+    /// Avance de la transición (0-1).
+    private var fadeLevel: Double {
+        min(1, max(0, Date().timeIntervalSince(fadeFrom) / fadeLen))
+    }
+
+    /// Los últimos 10 s del temporizador bajan el volumen.
+    private var sleepFade: Float {
+        guard let sleepAt else { return 1 }
+        let left = sleepAt.timeIntervalSinceNow
+        return left < 10 ? Float(max(0, left) / 10) : 1
+    }
+
+    private func volumeTick(_ time: CMTime) {
+        guard player.currentItem != nil else { return }
+        if let sleepAt, sleepAt.timeIntervalSinceNow <= 0, playing {
+            self.sleepAt = nil
+            player.pause()
+            finishFade()
+            playing = false
+            updateNowPlaying()
+            saveQueue()
+        }
+        let t = time.seconds.isFinite ? time.seconds : 0
+        crossfadeStep(at: t)
+        if let out = outgoing {
+            let x = fadeLevel
+            out.volume = outgoingGain * Float(cos(x * .pi / 2)) * sleepFade
+            if x >= 1 { finishFade() }
+        }
+        player.volume = volumeFor(time: t)
+    }
+
+    // MARK: Transición
+
+    /// Unos segundos antes del final carga la siguiente en el de reserva y,
+    /// cuando quedan los segundos de la transición, la arranca.
+    private func crossfadeStep(at t: Double) {
+        guard outgoing == nil else { return }
+        guard crossfade > 0, playing, !loading, repeatMode != .one, !sleepEnd,
+              let index, queue.indices.contains(index + 1), knownDuration > crossfade * 3 else {
+            if standbyFor != nil, !playing || crossfade == 0 { dropStandby() }
+            return
+        }
+        let left = knownDuration - t
+        let next = queue[index + 1]
+        if standbyFor != nil, standbyFor != next.id || standbyVideo != next.video { dropStandby() }
+        if left <= crossfade + 15, standbyFor == nil, let video = next.video {
+            let item = makeItem(video: video)
+            standby.volume = 0
+            standby.replaceCurrentItem(with: item)
+            standby.pause()
+            standbyFor = next.id
+            standbyVideo = video
+            standbyItem = item
+        }
+        if left <= crossfade, left > 1, standbyFor == next.id, let item = standbyItem,
+           let video = standbyVideo, item.status == .readyToPlay {
+            startFade(to: index + 1, video: video, item: item, length: min(left, crossfade))
+        }
+    }
+
+    /// El de reserva pasa a ser `player` con la siguiente; el otro termina
+    /// su canción bajando el volumen.
+    private func startFade(to i: Int, video: String, item: AVPlayerItem, length: Double) {
+        outgoingGain = normalize ? normalizeGain(loudnessDb: loudnessDb) : 1
+        detachObservers()
+        let old = player
+        player = standby
+        standby = old
+        outgoing = old
+        standbyFor = nil
+        standbyVideo = nil
+        standbyItem = nil
+        fadeFrom = Date()
+        fadeLen = max(length, 0.5)
+        attachObservers()
+        index = i
+        error = nil
+        position = 0
+        pendingSeek = 0
+        loudnessDb = nil
+        duration = Double(queue[i].song?.durationMs ?? 0) / 1000
+        knownDuration = 0
+        prefetchTask?.cancel()
+        player.volume = 0
+        start(video: video, item: queue[i], prepared: item)
+    }
+
+    /// Terminó la transición (o se cortó): el que bajaba queda parado.
+    private func finishFade() {
+        guard let out = outgoing else { return }
+        outgoing = nil
+        out.pause()
+        out.replaceCurrentItem(with: nil)
+    }
+
+    private func dropStandby() {
+        standbyFor = nil
+        standbyVideo = nil
+        standbyItem = nil
+        if outgoing !== standby { standby.replaceCurrentItem(with: nil) }
+    }
+
+    // MARK: Llamadas, Siri, auriculares
+
+    private func observeSession() {
+        let center = NotificationCenter.default
+        let session = AVAudioSession.sharedInstance()
+        sessionObservers.append(center.addObserver(
+            forName: AVAudioSession.interruptionNotification, object: session, queue: .main
+        ) { [weak self] note in
+            let info = note.userInfo
+            let type = (info?[AVAudioSessionInterruptionTypeKey] as? UInt)
+                .flatMap(AVAudioSession.InterruptionType.init(rawValue:))
+            let options = (info?[AVAudioSessionInterruptionOptionKey] as? UInt)
+                .map(AVAudioSession.InterruptionOptions.init(rawValue:)) ?? []
+            MainActor.assumeIsolated {
+                self?.interrupted(type, resume: options.contains(.shouldResume))
+            }
+        })
+        sessionObservers.append(center.addObserver(
+            forName: AVAudioSession.routeChangeNotification, object: session, queue: .main
+        ) { [weak self] note in
+            let reason = (note.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt)
+                .flatMap(AVAudioSession.RouteChangeReason.init(rawValue:))
+            guard reason == .oldDeviceUnavailable else { return }
+            // Se desconectaron los auriculares: AVPlayer ya pausó.
+            MainActor.assumeIsolated {
+                guard let self, self.playing else { return }
+                self.finishFade()
+                self.player.pause()
+                self.playing = false
+                self.updateNowPlaying()
+                self.saveQueue()
+            }
+        })
+        sessionObservers.append(center.addObserver(
+            forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.saveQueue() }
+        })
+        sessionObservers.append(center.addObserver(
+            forName: UIApplication.willTerminateNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.saveQueue() }
+        })
+    }
+
+    /// Una llamada, Siri o una alarma cortan la música; al terminar vuelve
+    /// sola si sonaba y el sistema dice que se puede.
+    private func interrupted(_ type: AVAudioSession.InterruptionType?, resume: Bool) {
+        switch type {
+        case .some(.began):
+            finishFade()
+            if playing {
+                resumeAfterInterruption = true
+                playing = false
+                updateNowPlaying()
+            }
+        case .some(.ended):
+            if resumeAfterInterruption, resume, player.currentItem != nil {
+                try? AVAudioSession.sharedInstance().setActive(true)
+                player.play()
+                playing = true
+                updateNowPlaying()
+            }
+            resumeAfterInterruption = false
+        default:
+            break
+        }
+    }
+
+    // MARK: Seguir donde quedaste
+
+    private struct SavedSong: Codable {
+        var title: String
+        var artists: [String]
+        var album: String?
+        var durationMs: UInt64
+        var isrc: String?
+        var spotifyId: String?
+    }
+
+    private struct SavedItem: Codable {
+        var video: String?
+        var title: String
+        var artist: String
+        var playlistId: String?
+        var song: SavedSong?
+    }
+
+    private struct SavedQueue: Codable {
+        var items: [SavedItem]
+        var index: Int
+        var position: Double
+        var from: String
+    }
+
+    private static let queueKey = "queue.saved"
+
+    /// Guarda la cola (hasta 500 alrededor de la actual) y el segundo.
+    private func saveQueue() {
+        lastSave = Date()
+        guard let index, queue.indices.contains(index) else {
+            UserDefaults.standard.removeObject(forKey: Self.queueKey)
+            return
+        }
+        let lo = max(0, index - 100)
+        let hi = min(queue.count, lo + 500)
+        let items = queue[lo..<hi].map { item in
+            SavedItem(
+                video: item.video, title: item.title, artist: item.artist, playlistId: item.playlistId,
+                song: item.song.map {
+                    SavedSong(title: $0.title, artists: $0.artists, album: $0.album, durationMs: $0.durationMs,
+                              isrc: $0.isrc, spotifyId: $0.spotifyId)
+                }
+            )
+        }
+        let saved = SavedQueue(items: items, index: index - lo, position: position, from: from)
+        if let data = try? JSONEncoder().encode(saved) {
+            UserDefaults.standard.set(data, forKey: Self.queueKey)
+        }
+    }
+
+    /// La cola de la vez anterior, en pausa: al tocar play sigue desde ahí.
+    private func restoreQueue() {
+        guard let data = UserDefaults.standard.data(forKey: Self.queueKey),
+              let saved = try? JSONDecoder().decode(SavedQueue.self, from: data),
+              saved.items.indices.contains(saved.index) else { return }
+        queue = saved.items.map { item in
+            if let s = item.song {
+                let song = Song(title: s.title, artists: s.artists, album: s.album, durationMs: s.durationMs,
+                                isrc: s.isrc, spotifyId: s.spotifyId)
+                return QueueItem(song: song, video: item.video, playlistId: item.playlistId)
+            }
+            return QueueItem(video: Video(id: item.video ?? "", title: item.title,
+                                          channel: item.artist.isEmpty ? nil : item.artist,
+                                          durationSecs: nil, views: nil))
+        }
+        index = saved.index
+        position = saved.position
+        from = saved.from
+        duration = Double(queue[saved.index].song?.durationMs ?? 0) / 1000
+        if let playlist = queue[saved.index].playlistId {
+            shuffle = UserDefaults.standard.bool(forKey: Self.shuffleKey(playlist))
+        }
+        updateNowPlaying()
     }
 
     // MARK: Pantalla bloqueada

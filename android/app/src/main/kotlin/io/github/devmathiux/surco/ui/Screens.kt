@@ -1,5 +1,6 @@
 package io.github.devmathiux.surco.ui
 
+import android.content.Intent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -15,6 +16,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
@@ -28,18 +31,22 @@ import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.automirrored.filled.Sort
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.LibraryMusic
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
@@ -56,9 +63,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -66,6 +77,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.devmathiux.surco.R
+import io.github.devmathiux.surco.core.filterSongs
 import io.github.devmathiux.surco.playback.toMediaItem
 
 /** Las pestañas de abajo, sin contar las pantallas que se abren encima. */
@@ -234,6 +246,12 @@ private fun PlaylistScreen(vm: SurcoViewModel, player: PlayerConnection, id: Str
     val detail = vm.openPlaylist
     var renaming by remember { mutableStateOf(false) }
     var deleting by remember { mutableStateOf(false) }
+    var sorting by remember { mutableStateOf(false) }
+    // Modo "mover canciones a mano": flechas en cada fila.
+    var reordering by remember(id) { mutableStateOf(false) }
+    // Lo que se busca dentro de la playlist (como en la PC). Se vacía al
+    // cambiar de playlist.
+    var query by remember(id) { mutableStateOf("") }
     if (detail == null || detail.id != id) {
         Column {
             Header("", onBack = { vm.back() })
@@ -243,9 +261,46 @@ private fun PlaylistScreen(vm: SurcoViewModel, player: PlayerConnection, id: Str
     }
     val items = remember(detail) { detail.songs.mapIndexed { i, s -> s.toMediaItem(detail.id, i, detail.videos.getOrNull(i)) } }
     val summary = vm.playlists.firstOrNull { it.id == id }
+    // Las que coinciden (título, artista o álbum, sin mayúsculas ni
+    // tildes: lo decide el núcleo, igual que en la PC). Tocar una pone a
+    // sonar la playlist entera desde esa.
+    val shown = remember(detail, query) {
+        if (query.isBlank()) detail.songs.indices.toList()
+        else filterSongs(detail.songs, query).map { it.toInt() }
+    }
     LazyColumn(contentPadding = PaddingValues(bottom = 8.dp)) {
         item {
             Header(detail.name, onBack = { vm.back() }) {
+                if (reordering) {
+                    TextButton(onClick = { reordering = false }) { Text(stringResource(R.string.sort_done), color = P.accent) }
+                    return@Header
+                }
+                if (detail.songs.size > 1) {
+                    Box {
+                        IconButton(onClick = { sorting = true }) {
+                            Icon(Icons.AutoMirrored.Filled.Sort, stringResource(R.string.sort), tint = P.textSecondary)
+                        }
+                        DropdownMenu(expanded = sorting, onDismissRequest = { sorting = false }) {
+                            val order = io.github.devmathiux.surco.core.SortOrder.entries
+                            val labels = listOf(R.string.sort_title, R.string.sort_artist, R.string.sort_album, R.string.sort_duration, R.string.sort_reverse)
+                            order.zip(labels).forEach { (o, label) ->
+                                DropdownMenuItem(text = { Text(stringResource(label)) }, onClick = { sorting = false; vm.sortPlaylist(detail.id, o) })
+                            }
+                            DropdownMenuItem(text = { Text(stringResource(R.string.sort_manual)) }, onClick = { sorting = false; query = ""; reordering = true })
+                        }
+                    }
+                }
+                if (detail.songs.isNotEmpty()) {
+                    val context = LocalContext.current
+                    IconButton(onClick = {
+                        vm.share(detail.id) { link ->
+                            val send = Intent(Intent.ACTION_SEND)
+                                .setType("text/plain")
+                                .putExtra(Intent.EXTRA_TEXT, context.getString(R.string.share_text, detail.name, link))
+                            context.startActivity(Intent.createChooser(send, null))
+                        }
+                    }) { Icon(Icons.Filled.Share, stringResource(R.string.share_link), tint = P.textSecondary) }
+                }
                 if (!vm.isFavoritesPlaylist(detail.id)) {
                     IconButton(onClick = { renaming = true }) { Icon(Icons.Filled.Edit, stringResource(R.string.rename), tint = P.textSecondary) }
                 }
@@ -281,7 +336,40 @@ private fun PlaylistScreen(vm: SurcoViewModel, player: PlayerConnection, id: Str
                 }
             }
         }
-        itemsIndexed(detail.songs) { i, song ->
+        if (detail.songs.isNotEmpty()) {
+            item(key = "playlist-search") { PlaylistSearch(query, onChange = { query = it }) }
+        }
+        if (shown.isEmpty() && detail.songs.isNotEmpty()) {
+            item(key = "playlist-no-matches") {
+                Text(
+                    stringResource(R.string.playlist_no_matches, query.trim()),
+                    Modifier.padding(horizontal = 20.dp, vertical = 12.dp),
+                    color = P.textSecondary,
+                )
+            }
+        }
+        if (reordering) {
+            itemsIndexed(detail.songs, key = { i, s -> "move-$i-${s.spotifyId ?: s.title}" }) { i, song ->
+                Row(
+                    Modifier.fillMaxWidth().padding(start = 20.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text(song.title, color = P.text, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(song.artists.joinToString(", "), color = P.textSecondary, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    IconButton(onClick = { vm.moveInPlaylist(detail.id, i, i - 1) }, enabled = i > 0) {
+                        Icon(Icons.Filled.KeyboardArrowUp, stringResource(R.string.move_up), tint = if (i > 0) P.text else P.textSecondary)
+                    }
+                    IconButton(onClick = { vm.moveInPlaylist(detail.id, i, i + 1) }, enabled = i < detail.songs.size - 1) {
+                        Icon(Icons.Filled.KeyboardArrowDown, stringResource(R.string.move_down), tint = if (i < detail.songs.size - 1) P.text else P.textSecondary)
+                    }
+                }
+            }
+            return@LazyColumn
+        }
+        items(shown, key = { "song-$it" }) { i ->
+            val song = detail.songs[i]
             val current = player.now.mediaId == items[i].mediaId
             SongRow(
                 title = song.title,
@@ -296,6 +384,7 @@ private fun PlaylistScreen(vm: SurcoViewModel, player: PlayerConnection, id: Str
                         onPlayNext = { player.enqueue(items[i], true) },
                         onEnqueue = { player.enqueue(items[i], false) },
                         onRemove = if (detail.editable) ({ vm.removeFrom(detail.id, i) }) else null,
+                        player = player,
                     )
                 },
             )
@@ -315,6 +404,40 @@ private fun PlaylistScreen(vm: SurcoViewModel, player: PlayerConnection, id: Str
             },
             dismissButton = { TextButton(onClick = { deleting = false }) { Text(stringResource(R.string.cancel)) } },
         )
+    }
+}
+
+/** Buscador dentro de una playlist. */
+@Composable
+private fun PlaylistSearch(query: String, onChange: (String) -> Unit) {
+    val p = P
+    Row(
+        Modifier
+            .padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 8.dp)
+            .fillMaxWidth()
+            .card(p, RoundedCornerShape(if (p.radius == 0.dp) 0.dp else 12.dp))
+            .padding(start = 12.dp, end = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(Icons.Filled.Search, null, tint = p.textSecondary, modifier = Modifier.size(20.dp))
+        Spacer(Modifier.width(8.dp))
+        Box(Modifier.weight(1f).padding(vertical = 12.dp)) {
+            if (query.isEmpty()) Text(stringResource(R.string.playlist_search), color = p.textSecondary, fontSize = 15.sp)
+            BasicTextField(
+                value = query,
+                onValueChange = onChange,
+                singleLine = true,
+                textStyle = TextStyle(color = p.text, fontSize = 15.sp),
+                cursorBrush = SolidColor(p.accent),
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+        if (query.isNotEmpty()) {
+            IconButton(onClick = { onChange("") }) { Icon(Icons.Filled.Close, stringResource(R.string.clear), tint = p.textSecondary) }
+        } else {
+            Spacer(Modifier.height(48.dp))
+        }
     }
 }
 

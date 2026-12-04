@@ -65,6 +65,28 @@ impl Core {
     }
 }
 
+/// Cómo ordenar una playlist.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum SortOrder {
+    Title,
+    Artist,
+    Album,
+    Duration,
+    Reverse,
+}
+
+impl From<SortOrder> for surco_core::SortBy {
+    fn from(o: SortOrder) -> Self {
+        match o {
+            SortOrder::Title => Self::Title,
+            SortOrder::Artist => Self::Artist,
+            SortOrder::Album => Self::Album,
+            SortOrder::Duration => Self::Duration,
+            SortOrder::Reverse => Self::Reverse,
+        }
+    }
+}
+
 #[uniffi::export]
 impl Core {
     /// Lo escuchado hace poco y lo más escuchado, para el inicio.
@@ -198,6 +220,22 @@ impl Core {
             ));
         }
         stored.playlist.tracks.remove(i);
+        self.save(&stored)?;
+        Ok(self.detail(stored))
+    }
+
+    /// Mueve la canción de `from` a `to` (arrastrándola).
+    pub fn move_in_playlist(&self, id: String, from: u32, to: u32) -> Result<PlaylistDetail> {
+        let mut stored = self.stored(&id)?;
+        surco_core::move_item(&mut stored.playlist.tracks, from as usize, to as usize);
+        self.save(&stored)?;
+        Ok(self.detail(stored))
+    }
+
+    /// Ordena la playlist (queda guardado así).
+    pub fn sort_playlist(&self, id: String, by: SortOrder) -> Result<PlaylistDetail> {
+        let mut stored = self.stored(&id)?;
+        surco_core::sort_tracks(&mut stored.playlist.tracks, by.into());
         self.save(&stored)?;
         Ok(self.detail(stored))
     }

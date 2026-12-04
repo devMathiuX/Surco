@@ -28,8 +28,10 @@ mod resume;
 mod search;
 mod settings;
 mod settings_view;
+mod share;
 mod sized;
 mod skeleton;
+mod sleep;
 mod smooth;
 mod theme;
 mod tools;
@@ -65,6 +67,9 @@ const SEEK_STEP: f32 = 5.0;
 /// Runtime de tokio para la red y los procesos hijos (yt-dlp).
 static RUNTIME: OnceLock<tokio::runtime::Runtime> = OnceLock::new();
 
+/// Link de playlist compartida con el que se abrió Surco (`surco://p/…`).
+static START_LINK: OnceLock<String> = OnceLock::new();
+
 /// Caché de audio en uso, para borrar la precarga al cerrar Surco.
 static AUDIO_CACHE: std::sync::Mutex<Option<AudioCache>> = std::sync::Mutex::new(None);
 
@@ -73,6 +78,14 @@ fn main() -> anyhow::Result<()> {
     // leer así mientras hay un único hilo.
     greeting::init();
     gpu::choose_backend();
+    // Abierto desde un link de playlist: si Surco ya estaba abierto, el link
+    // va a esa ventana y esta instancia termina acá.
+    if let Some(code) = share::code_from_args() {
+        if share::forward(&code) {
+            return Ok(());
+        }
+        let _ = START_LINK.set(code);
+    }
     // El guard vacía el log en disco al salir.
     let _log_guard = init_logging();
     tracing::info!(
@@ -310,6 +323,11 @@ struct Surco {
     /// El selector de video se abrió desde la barra de abajo: flota sobre
     /// el botón en vez de ir arriba de la lista.
     chooser_popup: bool,
+    /// Temporizador para dormir y su menú (ver `sleep`).
+    sleep: Option<sleep::Sleep>,
+    sleep_menu: bool,
+    /// Menú "Ordenar" abierto (índice de la playlist).
+    sort_menu: Option<usize>,
     /// Último clic (y tamaño de la ventana), para abrir menús al lado.
     pointer: (iced::Point, iced::Size),
     /// Dónde se abrió el menú que está abierto.
@@ -346,6 +364,8 @@ struct Surco {
 enum DragList {
     Queue,
     Sidebar,
+    /// Canciones de la playlist abierta.
+    Playlist,
 }
 
 /// Arrastre: lista, posición tomada y posición sobre la que está.
@@ -421,6 +441,12 @@ enum Message {
     RemovePlaylist(usize),
     /// Pedir confirmación para quitar una playlist (`None` cancela).
     AskRemovePlaylist(Option<usize>),
+    /// Compartir la playlist con un link.
+    SharePlaylist(usize),
+    PlaylistShared(share::SharedResult),
+    /// Abrir una playlist compartida (código del link).
+    OpenShared(String),
+    SharedOpened(share::OpenedResult),
     FocusImport,
     PlayTrack(usize, usize),
     Resolved(String, Result<Match, String>),
@@ -429,12 +455,18 @@ enum Message {
     /// Abrir el selector de video flotando sobre el botón de la barra.
     OpenChooserPopup((usize, usize)),
     ChooseVideo(String),
+    /// Llegaron los otros videos posibles de una canción que no tenía.
+    Researched(String, Result<surco_resolver::Match, String>),
     /// Siguiente (`1`) o anterior (`-1`).
     Skip(isize),
     ToggleShuffle,
     CycleRepeat,
     /// Venció el tiempo del aviso con ese número.
     NoticeExpired(u64),
+    Sleep(sleep::SleepMsg),
+    /// Abrir (o cerrar) el menú "Ordenar" de una playlist.
+    SortMenu(Option<usize>),
+    SortPlaylist(usize, surco_core::SortBy),
     Cover(String, Result<image::Handle, String>),
     /// Llegó la portada grande de un video.
     LargeCover(String, Result<image::Handle, String>),
@@ -635,6 +667,9 @@ impl Surco {
             confirm_remove: None,
             tools_popup: false,
             chooser_popup: false,
+            sleep: None,
+            sleep_menu: false,
+            sort_menu: None,
             pointer: Default::default(),
             menu_at: Default::default(),
             repaint: 0,
@@ -682,6 +717,10 @@ impl Surco {
                 resume,
                 // Sincronizar al abrir (si hay cuenta).
                 Task::done(Message::Account(account::AccountMsg::Tick)),
+                match START_LINK.get() {
+                    Some(code) => Task::done(Message::OpenShared(code.clone())),
+                    None => Task::none(),
+                },
             ]),
         )
     }
@@ -828,6 +867,21 @@ impl Surco {
             }
             Message::CsvPicked(None) => {}
             Message::Imported(result) => return self.imported(result),
+            Message::SharePlaylist(i) => return self.share_playlist(i),
+            Message::PlaylistShared(r) => return self.on_playlist_shared(r),
+            Message::OpenShared(code) => {
+                // Llegó de un link: la ventana pasa al frente (aunque estuviera
+                // en la bandeja).
+                let front = match self.hidden.take() {
+                    Some(id) => Task::batch([
+                        window::set_mode(id, window::Mode::Windowed),
+                        window::gain_focus(id),
+                    ]),
+                    None => window::oldest().and_then(window::gain_focus),
+                };
+                return Task::batch([front, self.open_shared(code)]);
+            }
+            Message::SharedOpened(r) => return self.on_shared_opened(r),
             Message::SelectPlaylist(None) => return self.go_home(),
             Message::SelectPlaylist(Some(i)) => {
                 if self.renaming.as_ref().is_some_and(|(r, _)| *r != i) {
@@ -859,10 +913,38 @@ impl Surco {
                 self.menu_at = self.pointer;
                 self.choosing = Some(at);
                 self.chooser_popup = true;
+                return self.research_if_needed(at);
             }
+            Message::Researched(key, result) => match result {
+                Ok(m) => {
+                    self.persist_match(&key, &m);
+                    self.resolutions.insert(key, playback::TrackRes::Done(m));
+                }
+                Err(e) => {
+                    self.chooser_popup = false;
+                    self.notice = Some(Notice {
+                        error: true,
+                        text: trf!(
+                            "No pude buscar otros videos: {e}",
+                            "Couldn't search for other videos: {e}"
+                        ),
+                    });
+                }
+            },
             Message::ChooseVideo(id) => {
                 self.chooser_popup = false;
                 return self.choose_video(&id);
+            }
+            Message::Sleep(msg) => return self.on_sleep(msg),
+            Message::SortMenu(p) => {
+                if p.is_some() {
+                    self.menu_at = self.pointer;
+                }
+                self.sort_menu = p;
+            }
+            Message::SortPlaylist(p, by) => {
+                self.sort_menu = None;
+                return self.reorder_playlist(p, |t| surco_core::sort_tracks(t, by));
             }
             Message::Skip(dir) => return self.skip(dir),
             Message::ToggleShuffle => return self.toggle_shuffle(),
@@ -1157,6 +1239,9 @@ impl Surco {
         if input.is_empty() || self.importing {
             return Task::none();
         }
+        if let Some(code) = surco_storage::share::parse_code(&input) {
+            return self.open_shared(code);
+        }
         let Some(rt) = RUNTIME.get() else {
             return Task::none();
         };
@@ -1168,8 +1253,8 @@ impl Surco {
             self.notice = Some(Notice {
                 error: true,
                 text: tr!(
-                    "Eso no parece un link de playlist de Spotify o YouTube, ni un archivo .csv.",
-                    "That doesn't look like a Spotify or YouTube playlist link, or a .csv file."
+                    "Eso no parece un link de playlist de Spotify, YouTube o Surco, ni un archivo .csv.",
+                    "That doesn't look like a Spotify, YouTube or Surco playlist link, or a .csv file."
                 )
                 .into(),
             });
@@ -1223,7 +1308,10 @@ impl Surco {
     }
 
     fn subscription(&self) -> Subscription<Message> {
-        let mut subs = vec![keyboard::listen().filter_map(on_key)];
+        let mut subs = vec![
+            keyboard::listen().filter_map(on_key),
+            Subscription::run(share::listen),
+        ];
         if cfg!(windows) {
             subs.push(window::close_requests().map(Message::CloseRequested));
             subs.push(Subscription::run(tray::events));
@@ -1245,6 +1333,12 @@ impl Surco {
             subs.push(
                 iced::time::every(account::TICK)
                     .map(|_| Message::Account(account::AccountMsg::Tick)),
+            );
+        }
+        if matches!(self.sleep, Some(sleep::Sleep::At(_))) {
+            subs.push(
+                iced::time::every(Duration::from_secs(1))
+                    .map(|_| Message::Sleep(sleep::SleepMsg::Tick)),
             );
         }
         if self.deb_before.is_some() {
@@ -1276,7 +1370,9 @@ impl Surco {
             || self.playlist_menu.is_some()
             || self.confirm_remove.is_some()
             || self.tools_popup
-            || self.chooser_popup;
+            || self.chooser_popup
+            || self.sleep_menu
+            || self.sort_menu.is_some();
         (self.screen, self.selected, dialog)
     }
 

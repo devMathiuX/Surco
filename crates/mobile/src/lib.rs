@@ -22,6 +22,7 @@ use surco_storage::Store;
 mod account;
 mod library;
 mod recs;
+mod share;
 
 pub use account::SyncSummary;
 pub use library::{Home, PlayedSong, FAV_ID, OWN_SOURCE};
@@ -121,6 +122,19 @@ pub struct Song {
     pub duration_ms: u64,
     pub isrc: Option<String>,
     pub spotify_id: Option<String>,
+}
+
+/// Posiciones (desde 0) de las canciones que coinciden con lo buscado dentro
+/// de una playlist: título, artistas y álbum, sin mayúsculas ni tildes, cada
+/// palabra en algún lado. Igual que el buscador de la playlist en la PC.
+#[uniffi::export]
+pub fn filter_songs(songs: &[Song], query: &str) -> Vec<u32> {
+    songs
+        .iter()
+        .enumerate()
+        .filter(|(_, s)| surco_core::song_matches(&s.title, &s.artists, s.album.as_deref(), query))
+        .map(|(i, _)| i as u32)
+        .collect()
 }
 
 impl From<Track> for Song {
@@ -283,6 +297,9 @@ pub struct Stream {
     pub duration_secs: Option<u64>,
     /// Segundos que le quedan a la URL antes de vencer.
     pub expires_in_secs: u64,
+    /// Cuánto más fuerte que la referencia de YouTube suena (dB), para el
+    /// volumen parejo (ver [`normalize_gain`]).
+    pub loudness_db: Option<f32>,
 }
 
 /// Un pedazo del audio (ver [`Core::read_audio`]).
@@ -511,6 +528,9 @@ impl Core {
     /// Importa una playlist de Spotify (link, URI o ID) o de YouTube /
     /// YouTube Music (link con `list=`) y la guarda.
     pub async fn import_spotify(&self, link: String) -> Result<ImportResult> {
+        if surco_storage::share::parse_code(&link).is_some() {
+            return self.open_shared(link).await;
+        }
         if let Some(list) = surco_provider::youtube_playlist_id(&link) {
             return self.import_youtube(&list).await;
         }
@@ -601,6 +621,22 @@ impl Core {
             return Ok(m.into());
         }
         let m = self.resolver.resolve(&track).await?;
+        self.store()?.save_match(&cache_key(&track), &m)?;
+        Ok(m.into())
+    }
+
+    /// Videos posibles para una canción, para elegir otro. Si llegó sin
+    /// candidatos (de una playlist compartida, de una recomendada…), los busca.
+    pub async fn video_options(&self, song: Song) -> Result<Resolved> {
+        let track = Track::from(song);
+        if let Some(m) = self
+            .resolver
+            .cached(&track)
+            .filter(|m| m.candidates.len() > 1)
+        {
+            return Ok(m.into());
+        }
+        let m = self.resolver.research(&track).await?;
         self.store()?.save_match(&cache_key(&track), &m)?;
         Ok(m.into())
     }
@@ -744,6 +780,18 @@ fn to_stream(info: StreamInfo, ttl: Duration) -> Stream {
         user_agent: info.user_agent,
         duration_secs: info.duration.map(|d| d.as_secs()),
         expires_in_secs: ttl.as_secs(),
+        loudness_db: info.loudness_db,
+    }
+}
+
+/// Volumen (0-1) para un audio que suena `loudness_db` por encima de la
+/// referencia, con el volumen parejo prendido: lo más fuerte se baja hasta la
+/// referencia, lo más bajo queda igual. El mismo cálculo que la PC.
+#[uniffi::export]
+pub fn normalize_gain(loudness_db: Option<f32>) -> f32 {
+    match loudness_db {
+        Some(db) if db.is_finite() && db > 0.0 => 10.0_f32.powf(-db.min(20.0) / 20.0),
+        _ => 1.0,
     }
 }
 

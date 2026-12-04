@@ -55,6 +55,13 @@ Source: "..\..\THIRD_PARTY_LICENSES.html"; DestDir: "{app}"; Flags: ignoreversio
 Name: "{autoprograms}\Surco"; Filename: "{app}\surco.exe"
 Name: "{autodesktop}\Surco"; Filename: "{app}\surco.exe"; Tasks: desktopicon
 
+[Registry]
+; Links surco://p/<código> (playlists compartidas) abren Surco.
+Root: HKA; Subkey: "Software\Classes\surco"; ValueType: string; ValueData: "URL:Surco"; Flags: uninsdeletekey
+Root: HKA; Subkey: "Software\Classes\surco"; ValueType: string; ValueName: "URL Protocol"; ValueData: ""
+Root: HKA; Subkey: "Software\Classes\surco\DefaultIcon"; ValueType: string; ValueData: "{app}\surco.exe,0"
+Root: HKA; Subkey: "Software\Classes\surco\shell\open\command"; ValueType: string; ValueData: """{app}\surco.exe"" ""%1"""
+
 [Run]
 Filename: "{app}\surco.exe"; Description: "{cm:LaunchProgram,Surco}"; Flags: nowait postinstall skipifsilent
 

@@ -21,6 +21,84 @@ impl Track {
     pub fn main_artist(&self) -> &str {
         self.artists.first().map(String::as_str).unwrap_or_default()
     }
+
+    /// ¿La canción coincide con lo buscado dentro de una playlist? Busca en
+    /// título, artistas y álbum, sin distinguir mayúsculas ni tildes; cada
+    /// palabra tiene que aparecer en algún lado. Vacío coincide con todo.
+    /// La usan la PC, Android y iPhone, así buscan igual.
+    pub fn matches(&self, query: &str) -> bool {
+        song_matches(&self.title, &self.artists, self.album.as_deref(), query)
+    }
+}
+
+/// Lo mismo que [`Track::matches`], con los campos sueltos.
+pub fn song_matches(title: &str, artists: &[String], album: Option<&str>, query: &str) -> bool {
+    let q = fold(query);
+    if q.trim().is_empty() {
+        return true;
+    }
+    let hay = fold(&format!(
+        "{} {} {}",
+        title,
+        artists.join(" "),
+        album.unwrap_or("")
+    ));
+    q.split_whitespace().all(|w| hay.contains(w))
+}
+
+/// Cómo ordenar las canciones de una playlist.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SortBy {
+    Title,
+    Artist,
+    Album,
+    Duration,
+    /// Dar vuelta el orden actual.
+    Reverse,
+}
+
+/// Ordena canciones (sin importar mayúsculas ni tildes). Es estable: las que
+/// empatan quedan como estaban.
+pub fn sort_tracks(tracks: &mut [Track], by: SortBy) {
+    let text = |s: &str| fold(s.trim());
+    match by {
+        SortBy::Title => tracks.sort_by_cached_key(|t| text(&t.title)),
+        SortBy::Artist => tracks.sort_by_cached_key(|t| (text(t.main_artist()), text(&t.title))),
+        SortBy::Album => tracks.sort_by_cached_key(|t| {
+            (
+                t.album.as_deref().map(text).unwrap_or_default(),
+                text(t.main_artist()),
+            )
+        }),
+        SortBy::Duration => tracks.sort_by_key(|t| t.duration_ms),
+        SortBy::Reverse => tracks.reverse(),
+    }
+}
+
+/// Mueve el elemento de `from` a `to` (las demás se corren). Índices fuera
+/// de rango no hacen nada.
+pub fn move_item<T>(items: &mut Vec<T>, from: usize, to: usize) {
+    if from >= items.len() || to >= items.len() || from == to {
+        return;
+    }
+    let item = items.remove(from);
+    items.insert(to, item);
+}
+
+/// Minúsculas y sin tildes, para comparar sin importar cómo se escriba.
+pub fn fold(s: &str) -> String {
+    s.chars()
+        .flat_map(char::to_lowercase)
+        .map(|c| match c {
+            'á' | 'à' | 'ä' | 'â' => 'a',
+            'é' | 'è' | 'ë' | 'ê' => 'e',
+            'í' | 'ì' | 'ï' | 'î' => 'i',
+            'ó' | 'ò' | 'ö' | 'ô' => 'o',
+            'ú' | 'ù' | 'ü' | 'û' => 'u',
+            'ñ' => 'n',
+            c => c,
+        })
+        .collect()
 }
 
 /// Una playlist importada.
@@ -104,6 +182,60 @@ pub fn format_duration(ms: u64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn t(title: &str, artist: &str, secs: u64) -> Track {
+        Track {
+            title: title.into(),
+            artists: vec![artist.into()],
+            album: None,
+            duration_ms: secs * 1000,
+            isrc: None,
+            spotify_id: None,
+        }
+    }
+
+    #[test]
+    fn sorts_and_moves_tracks() {
+        let mut v = vec![
+            t("Ébano", "Zeta", 200),
+            t("abril", "Beta", 100),
+            t("Casa", "beta", 300),
+        ];
+        sort_tracks(&mut v, SortBy::Title);
+        let titles: Vec<_> = v.iter().map(|t| t.title.as_str()).collect();
+        assert_eq!(titles, ["abril", "Casa", "Ébano"]);
+        sort_tracks(&mut v, SortBy::Artist);
+        assert_eq!(v[0].title, "abril");
+        assert_eq!(v[2].artists[0], "Zeta");
+        sort_tracks(&mut v, SortBy::Duration);
+        assert_eq!(v[0].duration_ms, 100_000);
+        sort_tracks(&mut v, SortBy::Reverse);
+        assert_eq!(v[0].duration_ms, 300_000);
+        move_item(&mut v, 0, 2);
+        assert_eq!(v[2].duration_ms, 300_000);
+        move_item(&mut v, 5, 0);
+        assert_eq!(v.len(), 3);
+    }
+
+    #[test]
+    fn song_matches_every_word_without_accents() {
+        let artists = vec!["Soda Stereo".to_string()];
+        assert!(song_matches("Canción Animal", &artists, None, "cancion"));
+        assert!(song_matches(
+            "Canción Animal",
+            &artists,
+            None,
+            "SODA animal"
+        ));
+        assert!(song_matches(
+            "Persiana",
+            &artists,
+            Some("Señales"),
+            "senales"
+        ));
+        assert!(!song_matches("Canción Animal", &artists, None, "cerati"));
+        assert!(song_matches("Canción Animal", &artists, None, "  "));
+    }
 
     fn track(artists: &[&str]) -> Track {
         Track {

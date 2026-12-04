@@ -71,6 +71,35 @@ struct SettingsView: View {
                         .background(p.card, in: RoundedRectangle(cornerRadius: p.corner, style: .continuous))
                         .padding(.horizontal, 16)
 
+                        Toggle(isOn: Binding(get: { model.normalize }, set: { _ in model.toggleNormalize() })) {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(tr("normalize")).foregroundStyle(p.text)
+                                Text(tr("normalize_hint")).font(.footnote).foregroundStyle(p.secondary)
+                            }
+                        }
+                        .tint(p.accent)
+                        .padding(14)
+                        .background(p.card, in: RoundedRectangle(cornerRadius: p.corner, style: .continuous))
+                        .padding(.horizontal, 16)
+
+                        VStack(alignment: .leading, spacing: 10) {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(tr("crossfade")).foregroundStyle(p.text)
+                                Text(tr("crossfade_hint")).font(.footnote).foregroundStyle(p.secondary)
+                            }
+                            Picker(tr("crossfade"), selection: Binding(
+                                get: { model.crossfade }, set: { model.setCrossfade($0) }
+                            )) {
+                                ForEach(AppModel.crossfades, id: \.self) { s in
+                                    Text(s == 0 ? tr("off") : trf("crossfade_seconds", s)).tag(s)
+                                }
+                            }
+                            .pickerStyle(.segmented)
+                        }
+                        .padding(14)
+                        .background(p.card, in: RoundedRectangle(cornerRadius: p.corner, style: .continuous))
+                        .padding(.horizontal, 16)
+
                         NavigationLink {
                             EqualizerView()
                         } label: {

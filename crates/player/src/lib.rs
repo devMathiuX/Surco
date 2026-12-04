@@ -8,6 +8,7 @@ pub use surco_core as core;
 
 mod decode;
 pub mod eq;
+pub mod mix;
 mod output;
 pub mod queue;
 
@@ -195,6 +196,7 @@ enum Msg {
         ext: Option<String>,
         title: Option<String>,
         duration: Option<Duration>,
+        loudness: Option<f32>,
     },
     Decode {
         gen: u64,
@@ -287,6 +289,8 @@ struct Engine {
     seq: u64,
     /// Pausa pedida mientras cargaba.
     paused: bool,
+    /// Canción anterior que se está callando durante una transición.
+    fading: Option<Arc<Shared>>,
 }
 
 impl Engine {
@@ -320,6 +324,7 @@ impl Engine {
             gen: 0,
             seq: 0,
             paused: false,
+            fading: None,
         }
     }
 
@@ -346,6 +351,7 @@ impl Engine {
                 ext,
                 title,
                 duration,
+                loudness,
             } if gen == self.gen => {
                 if title.is_some() {
                     self.status.title = title;
@@ -361,6 +367,7 @@ impl Engine {
                 };
                 match decode::spawn(source, ext, start_at, on_event) {
                     Ok(shared) => {
+                        shared.set_loudness(loudness);
                         if let Some(cur) = &mut self.current {
                             cur.shared = Some(shared);
                         }
@@ -380,12 +387,13 @@ impl Engine {
                 ext,
                 title,
                 duration,
+                loudness,
             } if self.next_gen() == Some(gen) => {
                 if let Some(n) = &mut self.next {
                     n.title = title;
                     n.duration = duration;
                 }
-                self.next_opened(gen, source, ext);
+                self.next_opened(gen, source, ext, loudness);
             }
             Msg::Decode { gen, event } if self.next_gen() == Some(gen) => match event {
                 DecodeEvent::Ready { spec, duration } => {
@@ -499,6 +507,7 @@ impl Engine {
                     ext: opened.ext,
                     title: opened.title,
                     duration: opened.duration,
+                    loudness: opened.loudness,
                 },
                 Err(error) => Msg::LoadFailed { gen, error },
             };
@@ -644,6 +653,7 @@ impl Engine {
         let (Some(shared), Some(spec)) = (&cur.shared, cur.spec) else {
             return;
         };
+        let shared = Arc::clone(shared);
         if !matches!(
             self.status.state,
             PlayerState::Playing | PlayerState::Paused
@@ -660,6 +670,10 @@ impl Engine {
             self.promote_next(true);
             return;
         }
+        self.check_fading();
+        if self.maybe_crossfade() {
+            return;
+        }
         let drained = shared.drained();
         self.maybe_append_next();
         if drained && empty {
@@ -668,6 +682,78 @@ impl Engine {
             self.status.state = PlayerState::Idle;
             self.status.position = Duration::ZERO;
         }
+    }
+
+    /// Transición suave: cuando a la actual le queda menos que el largo de
+    /// la transición y la siguiente está lista, la siguiente entra mezclada
+    /// subiendo mientras la actual baja. Devuelve si arrancó.
+    fn maybe_crossfade(&mut self) -> bool {
+        let fade = mix::crossfade();
+        if fade.is_zero() || self.status.state != PlayerState::Playing || self.fading.is_some() {
+            return false;
+        }
+        let Some(cur) = &self.current else {
+            return false;
+        };
+        let (Some(shared), Some(spec)) = (&cur.shared, cur.spec) else {
+            return false;
+        };
+        let Some(n) = &self.next else { return false };
+        // Solo se mezclan audios del mismo formato (no hay conversión).
+        let (Some(next_shared), Some(next_spec)) = (&n.shared, n.spec) else {
+            return false;
+        };
+        if n.appended || next_spec != spec {
+            return false;
+        }
+        // Lo que le queda: por la duración o, si el decodificador ya terminó,
+        // por lo que queda en el buffer (el silencio del final no cuenta).
+        let by_duration = self
+            .status
+            .duration
+            .map(|d| d.saturating_sub(self.status.position));
+        let by_buffer = shared
+            .finished()
+            .then(|| spec.duration_of(shared.buffered() as u64));
+        let left = match (by_duration, by_buffer) {
+            (Some(a), Some(b)) => a.min(b),
+            (a, b) => match a.or(b) {
+                Some(l) => l,
+                None => return false,
+            },
+        };
+        if left > fade || left.is_zero() {
+            return false;
+        }
+        let Some(ring) = RingSource::new(Arc::clone(next_shared), next_spec) else {
+            return false;
+        };
+        let frames = |d: Duration| (d.as_secs_f64() * f64::from(spec.rate)) as u64;
+        let ring = ring.fade_in(frames(fade));
+        shared.crossfade_into(ring, frames(left));
+        tracing::info!(secs = left.as_secs_f32(), "transición a la siguiente");
+        // La vieja sigue sonando (bajando) hasta callarse sola.
+        let old = self.current.as_mut().and_then(|c| c.shared.take());
+        if let Some(n) = &mut self.next {
+            n.appended = true;
+        }
+        self.promote_next(true);
+        self.fading = old;
+        true
+    }
+
+    /// Si la vieja terminó antes de tomar a la entrante, la entrante se
+    /// encola sola en la salida (si no, no sonaría).
+    fn check_fading(&mut self) {
+        let Some(old) = &self.fading else { return };
+        if !old.drained() && !old.stopped() {
+            return;
+        }
+        if let (Some(ring), Ok(out)) = (old.take_incoming(), &self.output) {
+            tracing::debug!("la transición llegó tarde; la siguiente se encola sola");
+            out.player.append(ring);
+        }
+        self.fading = None;
     }
 
     fn fail(&mut self, error: String) {
@@ -687,6 +773,9 @@ impl Engine {
     fn unload(&mut self) {
         if let Some(shared) = self.current.as_mut().and_then(|c| c.shared.take()) {
             shared.stop();
+        }
+        if let Some(old) = self.fading.take() {
+            old.stop();
         }
         if let Some(cur) = &mut self.current {
             cur.spec = None;
@@ -737,6 +826,7 @@ impl Engine {
                     ext: opened.ext,
                     title: opened.title,
                     duration: opened.duration,
+                    loudness: opened.loudness,
                 },
                 Err(error) => Msg::LoadFailed { gen, error },
             };
@@ -744,13 +834,20 @@ impl Engine {
         });
     }
 
-    fn next_opened(&mut self, gen: u64, source: Box<dyn MediaSource>, ext: Option<String>) {
+    fn next_opened(
+        &mut self,
+        gen: u64,
+        source: Box<dyn MediaSource>,
+        ext: Option<String>,
+        loudness: Option<f32>,
+    ) {
         let tx = self.tx.clone();
         let on_event = move |event| {
             let _ = tx.send(Msg::Decode { gen, event });
         };
         match decode::spawn(source, ext, None, on_event) {
             Ok(shared) => {
+                shared.set_loudness(loudness);
                 if let Some(n) = &mut self.next {
                     n.shared = Some(shared);
                 }
@@ -781,6 +878,20 @@ impl Engine {
         let (Some(shared), Some(spec), Ok(out)) = (&n.shared, n.spec, &self.output) else {
             return;
         };
+        // Con transición, la siguiente entra mezclada (ver `maybe_crossfade`)
+        // mientras a la actual le quede algo por sonar.
+        let current = self
+            .current
+            .as_ref()
+            .and_then(|c| Some((c.shared.as_ref()?, c.spec?)));
+        if let Some((cur, cur_spec)) = current {
+            if !mix::crossfade().is_zero()
+                && cur_spec == spec
+                && cur_spec.duration_of(cur.buffered() as u64) > Duration::from_millis(100)
+            {
+                return;
+            }
+        }
         if let Some(ring) = RingSource::new(Arc::clone(shared), spec) {
             n.cancel = Some(ring.cancel_handle());
             out.player.append(ring);
@@ -941,6 +1052,8 @@ struct Opened {
     ext: Option<String>,
     title: Option<String>,
     duration: Option<Duration>,
+    /// Volumen respecto de la referencia de YouTube (dB), si se sabe.
+    loudness: Option<f32>,
 }
 
 async fn open_source(
@@ -958,6 +1071,7 @@ async fn open_source(
                 title: path.file_stem().and_then(|s| s.to_str()).map(str::to_owned),
                 source: Box::new(file),
                 duration: None,
+                loudness: None,
             })
         }
         Source::Url(url) => {
@@ -974,6 +1088,7 @@ async fn open_source(
                 ext,
                 title: None,
                 duration: None,
+                loudness: None,
             })
         }
         Source::YouTube(video) => {
@@ -988,6 +1103,7 @@ async fn open_source(
                             ext: Some("m4a".into()),
                             title: None,
                             duration: None,
+                            loudness: provider.loudness(&video),
                         });
                     }
                     Err(e) => tracing::warn!(error = %e, "no se pudo abrir el audio precargado"),
@@ -1039,6 +1155,7 @@ async fn open_source(
                             ext: Some(info.ext),
                             title: info.title,
                             duration: info.duration,
+                            loudness: info.loudness_db.or_else(|| provider.loudness(&video)),
                         });
                     }
                     Err(surco_provider::Error::Expired) if attempt < EXPIRED_RETRIES => {
@@ -1062,6 +1179,7 @@ async fn open_source(
                 ext: Some("m4a".into()),
                 title: None,
                 duration: None,
+                loudness: provider.loudness(&video),
             })
         }
     }

@@ -557,6 +557,20 @@ fn parse_player(v: &Value) -> Result<StreamInfo> {
         .max_by_key(|f| f["bitrate"].as_u64().unwrap_or(0))
         .ok_or_else(|| Error::Parse("YouTube no dio un audio m4a con URL directa".into()))?;
     let details = &v["videoDetails"];
+    // Volumen del audio respecto de la referencia de YouTube: el del formato
+    // elegido o, si no viene, el del video.
+    let audio = &v["playerConfig"]["audioConfig"];
+    let loudness_db = best["loudnessDb"]
+        .as_f64()
+        .or_else(|| audio["loudnessDb"].as_f64())
+        .or_else(|| {
+            Some(
+                audio["trackAbsoluteLoudnessLkfs"].as_f64()?
+                    - audio["loudnessTargetLkfs"].as_f64()?,
+            )
+        })
+        .filter(|db| db.is_finite())
+        .map(|db| db as f32);
     Ok(StreamInfo {
         url: best["url"].as_str().unwrap_or_default().to_owned(),
         ext: "m4a".into(),
@@ -575,6 +589,7 @@ fn parse_player(v: &Value) -> Result<StreamInfo> {
                     .map(Duration::from_secs)
             }),
         user_agent: Some(VR_USER_AGENT.to_owned()),
+        loudness_db,
     })
 }
 
@@ -632,7 +647,7 @@ mod tests {
         let ok = json!({"playabilityStatus": {"status": "OK"},
         "videoDetails": {"title": "t", "lengthSeconds": "200"},
         "streamingData": {"adaptiveFormats": [
-            {"mimeType": "audio/mp4; codecs=\"mp4a.40.2\"", "bitrate": 130000, "url": "https://a/hi", "approxDurationMs": "200341"},
+            {"mimeType": "audio/mp4; codecs=\"mp4a.40.2\"", "bitrate": 130000, "url": "https://a/hi", "approxDurationMs": "200341", "loudnessDb": 4.5},
             {"mimeType": "audio/mp4; codecs=\"mp4a.40.5\"", "bitrate": 50000, "url": "https://a/lo"},
             {"mimeType": "audio/webm; codecs=\"opus\"", "bitrate": 160000, "url": "https://a/opus"},
             {"mimeType": "audio/mp4", "bitrate": 999999, "signatureCipher": "s=..."}
@@ -641,6 +656,7 @@ mod tests {
         assert_eq!(info.url, "https://a/hi");
         assert_eq!(info.duration, Some(Duration::from_millis(200_341)));
         assert_eq!(info.user_agent.as_deref(), Some(VR_USER_AGENT));
+        assert_eq!(info.loudness_db, Some(4.5));
 
         let bot = json!({"playabilityStatus": {"status": "LOGIN_REQUIRED", "reason": "Sign in to confirm you’re not a bot"}});
         assert!(matches!(parse_player(&bot), Err(Error::BotCheck(_))));

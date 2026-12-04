@@ -599,6 +599,11 @@ impl Surco {
         )]
         .spacing(2);
         options = options.push(option(
+            tr!("Compartir link", "Share link").into(),
+            Message::SharePlaylist(index),
+            false,
+        ));
+        options = options.push(option(
             tr!("Quitar playlist", "Remove playlist").into(),
             Message::AskRemovePlaylist(Some(index)),
             true,
@@ -619,8 +624,47 @@ impl Surco {
         .padding(14)
         .width(PLAYLIST_MENU_WIDTH)
         .style(theme::dialog);
-        let size = Size::new(PLAYLIST_MENU_WIDTH, 64.0 + 2.0 * 37.0);
+        let size = Size::new(PLAYLIST_MENU_WIDTH, 64.0 + 3.0 * 37.0);
         self.anchored(card, size, Message::PlaylistMenu(None))
+    }
+
+    /// Menú "Ordenar" de una playlist: el orden queda guardado.
+    pub(crate) fn view_sort_menu(&self, index: usize) -> Element<'_, Message> {
+        use surco_core::SortBy;
+        let option = |label: &'static str, by: SortBy| {
+            button(text(label).size(theme::SIZE_S))
+                .on_press(Message::SortPlaylist(index, by))
+                .width(Length::Fill)
+                .padding([8, 10])
+                .style(theme::list_button(false))
+        };
+        let card = container(
+            column![
+                container(
+                    text(tr!(
+                        "Cambia el orden de la playlist. También podés arrastrar cada canción desde su número.",
+                        "Changes the playlist's order. You can also drag each song by its number."
+                    ))
+                    .size(theme::SIZE_S)
+                    .style(theme::secondary_text)
+                )
+                .padding([0, 10]),
+                column![
+                    option(tr!("Por título", "By title"), SortBy::Title),
+                    option(tr!("Por artista", "By artist"), SortBy::Artist),
+                    option(tr!("Por álbum", "By album"), SortBy::Album),
+                    option(tr!("Por duración", "By length"), SortBy::Duration),
+                    option(tr!("Invertir el orden", "Reverse the order"), SortBy::Reverse),
+                ]
+                .spacing(2),
+            ]
+            .spacing(8),
+        )
+        .padding(12)
+        .width(SORT_MENU_WIDTH)
+        .style(theme::dialog);
+        let size = Size::new(SORT_MENU_WIDTH, 80.0 + 5.0 * 37.0);
+        self.anchored_at(card, size, Message::SortMenu(None), false)
     }
 
     pub(crate) fn view_song_menu<'a>(&'a self, menu: &'a SongMenu) -> Element<'a, Message> {
@@ -803,6 +847,7 @@ pub(crate) fn same_song(a: &Track, b: &Track) -> bool {
 
 const SONG_MENU_WIDTH: f32 = 340.0;
 const PLAYLIST_MENU_WIDTH: f32 = 300.0;
+const SORT_MENU_WIDTH: f32 = 280.0;
 /// Alto máximo de un menú (después, scroll).
 const MENU_MAX: f32 = 460.0;
 

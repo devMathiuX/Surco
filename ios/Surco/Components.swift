@@ -170,6 +170,13 @@ struct SongMenu: View {
                 Label(tr("share"), systemImage: "square.and.arrow.up")
             }
         }
+        if item.song != nil {
+            Button {
+                model.changeVideoFor = item
+            } label: {
+                Label(tr("change_video"), systemImage: "arrow.left.arrow.right")
+            }
+        }
         if let onRemove {
             Button(role: .destructive, action: onRemove) {
                 Label(tr("remove_from_playlist"), systemImage: "minus.circle")

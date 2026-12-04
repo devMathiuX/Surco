@@ -100,7 +100,7 @@ pub struct Account {
     link_gen: u64,
 }
 
-fn client() -> Client {
+pub(crate) fn client() -> Client {
     Client::new(Config {
         url: std::env::var("SURCO_SUPABASE_URL").unwrap_or_else(|_| URL.into()),
         key: std::env::var("SURCO_SUPABASE_KEY").unwrap_or_else(|_| KEY.into()),
@@ -160,7 +160,7 @@ fn valid_email(e: &str) -> bool {
 }
 
 /// Mensaje para el usuario a partir de un error de la nube.
-fn human(e: &Error) -> String {
+pub(crate) fn human(e: &Error) -> String {
     match e {
         Error::Network(_) => tr!(
             "No hay conexión con la nube.",
@@ -211,6 +211,23 @@ impl Account {
 
     pub fn signed_in(&self) -> bool {
         self.session.is_some()
+    }
+
+    /// La sesión abierta (para compartir playlists).
+    pub(crate) fn session(&self) -> Option<Session> {
+        self.session.clone()
+    }
+
+    /// Se renovó la sesión fuera de la sincronización: se guarda la nueva.
+    pub(crate) fn renewed(&mut self, s: Session) {
+        if self
+            .session
+            .as_ref()
+            .is_some_and(|o| o.user_id == s.user_id && *o != s)
+        {
+            save_session(&s);
+            self.session = Some(s);
+        }
     }
 
     /// Toca sincronizar: hay cambios por subir o pasó [`EVERY`], y no se está

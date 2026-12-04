@@ -89,8 +89,12 @@ class MainActivity : ComponentActivity() {
         super.onStop()
     }
 
-    /** Link que llegó con "Compartir" desde Spotify u otra app. */
+    /**
+     * Link que llegó con "Compartir" desde Spotify u otra app, o un link de
+     * playlist compartida de Surco (surco://p/…) abierto desde la página.
+     */
     private fun sharedLink(intent: Intent?): String? {
+        if (intent?.action == Intent.ACTION_VIEW && intent.data?.scheme == "surco") return intent.dataString
         if (intent?.action != Intent.ACTION_SEND) return null
         val text = intent.getStringExtra(Intent.EXTRA_TEXT) ?: return null
         return Regex("https?://\\S+").find(text)?.value ?: text

@@ -131,7 +131,7 @@ internal fun LibraryScreen(vm: SurcoViewModel, player: PlayerConnection, initial
                             playing = playing && player.now.playing,
                             onClick = { player.play(items, i, from = fav.name) },
                             menu = { dismiss ->
-                                SongMenuItems(song, vm, dismiss, onPlayNext = { player.enqueue(items[i], true) }, onEnqueue = { player.enqueue(items[i], false) })
+                                SongMenuItems(song, vm, dismiss, onPlayNext = { player.enqueue(items[i], true) }, onEnqueue = { player.enqueue(items[i], false) }, player = player)
                             },
                         )
                     }

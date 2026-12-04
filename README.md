@@ -247,6 +247,12 @@ Con la cuenta abierta, Surco sube solo tus playlists (y las favoritas), los vide
 
 **Cerrar sesión** deja tus datos en el equipo. **Borrar mis datos de la nube** borra la cuenta y todo lo guardado allá. Lo que está en tu computadora queda igual.
 
+### Compartir una playlist
+
+Cualquier playlist se puede compartir con un link. En la computadora, tocá el ícono de compartir arriba de la playlist (o clic derecho sobre ella > **Compartir link**) y el link queda copiado. En el teléfono, el mismo ícono (o el menú **⋯** en iPhone) abre el menú de compartir del sistema. Compartir pide la cuenta, para que el link sea tuyo: si después cambiás la playlist y la volvés a compartir, el link es el mismo y muestra la versión nueva.
+
+Quien recibe el link no necesita cuenta. El link abre una página con las canciones y un botón **Abrir en Surco**. Si el botón no abre la app (en macOS, o si Surco no está instalado con el instalador), copiá el link y pegalo en **Importar**. La playlist queda en tu biblioteca como propia, con los mismos videos que eligió quien la compartió, y la podés editar. Abrir el mismo link otra vez la actualiza.
+
 ### Mezclar y repetir
 
 Los botones a los lados de play, en la barra de abajo, cambian el orden:

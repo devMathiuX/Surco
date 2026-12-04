@@ -27,7 +27,7 @@ pub struct SyncSummary {
     pub changed: Vec<String>,
 }
 
-fn client() -> Client {
+pub(crate) fn client() -> Client {
     Client::new(Config {
         url: URL.into(),
         key: KEY.into(),
@@ -53,12 +53,12 @@ impl Core {
         self.dir.join(SESSION_FILE)
     }
 
-    fn session(&self) -> Option<Session> {
+    pub(crate) fn session(&self) -> Option<Session> {
         let text = std::fs::read_to_string(self.session_path()).ok()?;
         serde_json::from_str(&text).ok()
     }
 
-    fn save_session(&self, s: &Session) -> Result<()> {
+    pub(crate) fn save_session(&self, s: &Session) -> Result<()> {
         let json = serde_json::to_string(s).map_err(|e| SurcoError::Storage(e.to_string()))?;
         std::fs::write(self.session_path(), json).map_err(|e| SurcoError::Storage(e.to_string()))
     }

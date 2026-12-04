@@ -11,6 +11,7 @@
 //! como marca (`deleted = 1`, sin canciones) para que el borrado llegue a los
 //! otros equipos.
 
+pub mod share;
 mod sync;
 
 use std::path::Path;
@@ -122,6 +123,8 @@ pub const SYNCED_SETTINGS: &[&str] = &[
     "equalizer",
     "autoplay",
     "covers_in_list",
+    "normalize",
+    "crossfade",
 ];
 
 /// Cuántas entradas de historial se guardan como máximo.

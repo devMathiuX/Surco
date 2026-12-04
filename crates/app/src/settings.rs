@@ -16,6 +16,13 @@ const COVERS_IN_LIST: &str = "covers_in_list";
 const PRECACHE: &str = "precache";
 const AUTOPLAY: &str = "autoplay";
 const UI_SCALE: &str = "ui_scale";
+/// Volumen parejo entre canciones: "1" o "0" (apagado si no está).
+const NORMALIZE: &str = "normalize";
+/// Transición entre canciones, en segundos ("0" = sin transición).
+const CROSSFADE: &str = "crossfade";
+
+/// Largos de transición que se ofrecen, en segundos (0 = apagada).
+pub const CROSSFADES: [u32; 4] = [0, 3, 6, 10];
 /// Ecualizador: "1;g1,g2,…,g10" (prendido o no y la ganancia de cada banda).
 const EQUALIZER: &str = "equalizer";
 
@@ -80,6 +87,10 @@ pub struct Settings {
     pub equalizer: Equalizer,
     /// Dibujar con la placa de video (ver [`crate::gpu`]).
     pub gpu: bool,
+    /// Bajar las canciones que suenan más fuerte (ver `surco_player::mix`).
+    pub normalize: bool,
+    /// Segundos de transición entre canciones (0 = pegadas, sin mezcla).
+    pub crossfade: u32,
 }
 
 impl Default for Settings {
@@ -94,6 +105,8 @@ impl Default for Settings {
             ui_scale: 100,
             equalizer: Equalizer::default(),
             gpu: false,
+            normalize: false,
+            crossfade: 0,
         }
     }
 }
@@ -119,6 +132,8 @@ pub enum Change {
     EqSave,
     EqPreset(Preset),
     Gpu(bool),
+    Normalize(bool),
+    Crossfade(u32),
 }
 
 impl Surco {
@@ -158,6 +173,13 @@ impl Surco {
             s.equalizer = e;
         }
         eq::set(s.equalizer);
+        if let Some(v) = get(NORMALIZE) {
+            s.normalize = v == "1";
+        }
+        if let Some(v) = get(CROSSFADE).and_then(|v| v.parse::<u32>().ok()) {
+            s.crossfade = v.min(12);
+        }
+        apply_mix(&s);
         s.gpu = crate::gpu::enabled();
         self.settings = s;
         self.custom_hex = [theme::to_hex(s.custom.0), theme::to_hex(s.custom.1)];
@@ -269,6 +291,18 @@ impl Surco {
                 self.save_setting(AUTOPLAY, flag(on));
                 Task::none()
             }
+            Change::Normalize(on) => {
+                self.settings.normalize = on;
+                self.save_setting(NORMALIZE, flag(on));
+                apply_mix(&self.settings);
+                Task::none()
+            }
+            Change::Crossfade(secs) => {
+                self.settings.crossfade = secs.min(12);
+                self.save_setting(CROSSFADE, &self.settings.crossfade.to_string());
+                apply_mix(&self.settings);
+                Task::none()
+            }
             Change::Scale(dir) => {
                 self.settings.ui_scale = scaled(self.settings.ui_scale, dir);
                 self.save_setting(UI_SCALE, &self.settings.ui_scale.to_string());
@@ -342,6 +376,12 @@ pub fn scaled(current: u32, dir: i32) -> u32 {
         1 => (current + SCALE_STEP).min(SCALE_MAX),
         _ => current.saturating_sub(SCALE_STEP).max(SCALE_MIN),
     }
+}
+
+/// Le pasa al motor el volumen parejo y la transición.
+fn apply_mix(s: &Settings) {
+    surco_player::mix::set_normalize(s.normalize);
+    surco_player::mix::set_crossfade(std::time::Duration::from_secs(u64::from(s.crossfade)));
 }
 
 #[cfg(test)]

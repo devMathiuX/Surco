@@ -328,6 +328,32 @@ impl Surco {
         push(
             Tab::Playback,
             true,
+            tr!("Entre canciones", "Between songs"),
+            "volumen parejo normalizar normalize loudness transición crossfade fundido fade suave smooth",
+            column![
+                setting_row(
+                    tr!("Volumen parejo", "Even volume"),
+                    tr!(
+                        "Baja las canciones que suenan más fuerte para que no haya saltos de volumen entre una y otra.",
+                        "Turns down louder songs so the volume doesn't jump from one song to the next."
+                    ),
+                    switch(self.settings.normalize, Change::Normalize),
+                ),
+                setting_row(
+                    tr!("Transición suave", "Crossfade"),
+                    tr!(
+                        "Mezcla el final de una canción con el principio de la siguiente.",
+                        "Blends the end of a song into the start of the next one."
+                    ),
+                    self.crossfade_row(),
+                ),
+            ]
+            .spacing(12)
+            .into(),
+        );
+        push(
+            Tab::Playback,
+            true,
             tr!("Canciones parecidas", "Similar songs"),
             "radio parecidas similar autoplay cola queue",
             column![
@@ -384,6 +410,23 @@ impl Surco {
             self.view_about(),
         );
         out
+    }
+
+    fn crossfade_row(&self) -> Element<'_, Message> {
+        row(crate::settings::CROSSFADES.iter().map(|&secs| {
+            let label = if secs == 0 {
+                tr!("No", "Off").to_owned()
+            } else {
+                format!("{secs} s")
+            };
+            button(text(label).size(theme::SIZE_S))
+                .on_press(Message::Setting(Change::Crossfade(secs)))
+                .padding([6, 10])
+                .style(theme::choice_button(self.settings.crossfade == secs))
+                .into()
+        }))
+        .spacing(8)
+        .into()
     }
 
     fn view_precache(&self) -> Element<'_, Message> {

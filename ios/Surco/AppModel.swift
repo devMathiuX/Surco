@@ -15,6 +15,12 @@ final class AppModel {
     private(set) var palette = ThemePalette.all[0]
     private(set) var autoplay = true
     private(set) var eq = EqSettings()
+    /// Volumen parejo entre canciones (apagado de entrada).
+    private(set) var normalize = false
+    /// Segundos de transición entre canciones (0 = sin transición).
+    private(set) var crossfade = 0
+    /// Canción a la que se le está eligiendo otro video.
+    var changeVideoFor: QueueItem?
     /// Cambia cuando cambia una playlist o las favoritas (para releer).
     private(set) var libraryVersion = 0
     var importing = false
@@ -26,6 +32,8 @@ final class AppModel {
     @ObservationIgnored private var syncLoop: Task<Void, Never>?
     /// Aviso corto abajo de la pantalla.
     var notice: String?
+    /// Playlist que llegó por un link de Surco y hay que abrir en Biblioteca.
+    var openRequest: String?
 
     /// Para las capturas del CI: qué pantalla abrir y con qué datos.
     let env = ProcessInfo.processInfo.environment
@@ -91,6 +99,29 @@ final class AppModel {
         }
     }
 
+    /// Sube la playlist y devuelve su link para compartir (pide cuenta).
+    func sharePlaylist(_ id: String) async -> URL? {
+        guard let core else { return nil }
+        guard accountEmail != nil else {
+            notice = tr("share_needs_account")
+            return nil
+        }
+        do {
+            return URL(string: try await core.sharePlaylist(id: id))
+        } catch {
+            notice = "\(tr("share_failed")): \(message(error))"
+            return nil
+        }
+    }
+
+    /// Abrió un link de playlist compartida (surco://p/…): la suma y la abre.
+    func openLink(_ url: URL) async {
+        guard let core, core.isSharedLink(link: url.absoluteString) else { return }
+        if let playlist = await importPlaylist(url.absoluteString) {
+            openRequest = playlist.id
+        }
+    }
+
     func delete(_ id: String) {
         try? core?.deletePlaylist(id: id)
         reload()
@@ -138,6 +169,42 @@ final class AppModel {
         return d
     }
 
+    /// Ordena la playlist (queda guardada así).
+    func sort(_ id: String, by order: SortOrder) -> PlaylistDetail? {
+        let d = try? core?.sortPlaylist(id: id, by: order)
+        reload()
+        return d
+    }
+
+    /// Mueve una canción dentro de la playlist.
+    func move(in id: String, from: Int, to: Int) -> PlaylistDetail? {
+        guard from != to, from >= 0, to >= 0 else { return nil }
+        let d = try? core?.moveInPlaylist(id: id, from: UInt32(from), to: UInt32(to))
+        reload()
+        return d
+    }
+
+    // MARK: Cambiar el video
+
+    /// Los videos posibles para una canción (busca más si tenía pocos).
+    func videoOptions(_ song: Song) async throws -> Resolved {
+        guard let core else { throw CancellationError() }
+        return try await core.videoOptions(song: song)
+    }
+
+    /// Elige otro video para la canción: queda guardado y, si suena, sigue
+    /// con ese video desde el mismo segundo.
+    func chooseVideo(_ song: Song, video: String) {
+        do {
+            _ = try core?.chooseVideo(song: song, youtubeId: video)
+            player?.changeVideo(for: song, to: video)
+            notice = tr("change_video_done")
+            reload()
+        } catch {
+            notice = message(error)
+        }
+    }
+
     // MARK: Ajustes
 
     func setting(_ key: String) -> String? {
@@ -151,6 +218,10 @@ final class AppModel {
             Eq.set(saved)
         }
         player?.radio = autoplay
+        normalize = setting("normalize") == "1"
+        crossfade = Int(setting("crossfade") ?? "") ?? 0
+        player?.normalize = normalize
+        player?.crossfade = Double(crossfade)
         palette = ThemePalette.named(
             setting("theme"), background: setting("theme_background"), accent: setting("theme_accent")
         )
@@ -180,6 +251,21 @@ final class AppModel {
         autoplay.toggle()
         player?.radio = autoplay
         try? core?.setSetting(key: "autoplay", value: autoplay ? "1" : "0")
+    }
+
+    func toggleNormalize() {
+        normalize.toggle()
+        player?.normalize = normalize
+        try? core?.setSetting(key: "normalize", value: normalize ? "1" : "0")
+    }
+
+    /// Segundos que se ofrecen para la transición.
+    static let crossfades = [0, 3, 6, 10]
+
+    func setCrossfade(_ seconds: Int) {
+        crossfade = seconds
+        player?.crossfade = Double(seconds)
+        try? core?.setSetting(key: "crossfade", value: String(seconds))
     }
 
     func setEq(_ settings: EqSettings) {
