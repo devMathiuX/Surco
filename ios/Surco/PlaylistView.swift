@@ -17,6 +17,8 @@ struct PlaylistView: View {
     /// Recomendadas al final (parecidas a canciones de la playlist).
     @State private var recs: [Video] = []
     @State private var recsState = RecsState.idle
+    /// Moviendo canciones a mano (flechas para subir y bajar).
+    @State private var reordering = false
 
     enum RecsState { case idle, loading, ready, failed }
 
@@ -27,31 +29,11 @@ struct PlaylistView: View {
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 4) {
                         header(detail)
-                        if !detail.songs.isEmpty {
-                            searchField
+                        if reordering {
+                            reorderRows(detail)
+                        } else {
+                            songRows(detail)
                         }
-                        let shown = shownIndices(detail)
-                        if shown.isEmpty, !detail.songs.isEmpty {
-                            note(trf("playlist_no_matches", query.trimmingCharacters(in: .whitespaces)))
-                        }
-                        ForEach(shown, id: \.self) { i in
-                            let song = detail.songs[i]
-                            let item = QueueItem(song: song, video: detail.videos[safe: i] ?? nil, playlistId: detail.id)
-                            let current = model.player?.current?.playlistId == detail.id
-                                && model.player?.current?.title == song.title
-                            SongRow(
-                                video: item.video, title: song.title,
-                                subtitle: song.artists.joined(separator: ", "),
-                                current: current, playing: current && (model.player?.playing ?? false),
-                                action: { play(detail, from: i) }
-                            ) {
-                                SongMenu(item: item, onRemove: detail.editable ? {
-                                    self.detail = model.remove(at: i, from: detail.id)
-                                } : nil)
-                            }
-                            .padding(.horizontal, 20)
-                        }
-                        recommendations(detail)
                     }
                     .padding(.bottom, 16)
                 }
@@ -64,23 +46,10 @@ struct PlaylistView: View {
         .navigationTitle(detail.map(title) ?? "")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            Menu {
-                if detail?.songs.isEmpty == false {
-                    Button(tr("share_link"), systemImage: "square.and.arrow.up") {
-                        Task { await share() }
-                    }
-                }
-                if id != "favoritos" {
-                    // Cualquier playlist se puede renombrar (también las
-                    // importadas), menos favoritas.
-                    Button(tr("rename"), systemImage: "pencil") {
-                        newName = detail?.name ?? ""
-                        renaming = true
-                    }
-                    Button(tr("remove"), systemImage: "trash", role: .destructive) { confirmRemove = true }
-                }
-            } label: {
-                Image(systemName: "ellipsis.circle")
+            if reordering {
+                Button(tr("sort_done")) { reordering = false }
+            } else {
+                menu
             }
         }
         .alert(tr("rename"), isPresented: $renaming) {
@@ -104,6 +73,116 @@ struct PlaylistView: View {
         .task(id: detail?.videos.contains { $0 != nil } ?? false) {
             if recsState == .idle { await loadRecs() }
         }
+    }
+
+    private var menu: some View {
+        Menu {
+            if (detail?.songs.count ?? 0) > 1 {
+                Menu {
+                    ForEach([SortOrder.title, .artist, .album, .duration, .reverse], id: \.self) { order in
+                        Button(sortLabel(order)) {
+                            if let d = model.sort(id, by: order) { detail = d }
+                        }
+                    }
+                    Button(tr("sort_manual"), systemImage: "arrow.up.arrow.down") {
+                        query = ""
+                        reordering = true
+                    }
+                } label: {
+                    Label(tr("sort"), systemImage: "arrow.up.arrow.down")
+                }
+            }
+            if detail?.songs.isEmpty == false {
+                Button(tr("share_link"), systemImage: "square.and.arrow.up") {
+                    Task { await share() }
+                }
+            }
+            if id != "favoritos" {
+                // Cualquier playlist se puede renombrar (también las
+                // importadas), menos favoritas.
+                Button(tr("rename"), systemImage: "pencil") {
+                    newName = detail?.name ?? ""
+                    renaming = true
+                }
+                Button(tr("remove"), systemImage: "trash", role: .destructive) { confirmRemove = true }
+            }
+        } label: {
+            Image(systemName: "ellipsis.circle")
+        }
+    }
+
+    /// Las canciones con flechas para subir y bajar cada una.
+    @ViewBuilder
+    private func reorderRows(_ detail: PlaylistDetail) -> some View {
+        ForEach(Array(detail.songs.enumerated()), id: \.offset) { i, song in
+            HStack(spacing: 8) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(song.title).lineLimit(1).foregroundStyle(p.text)
+                    Text(song.artists.joined(separator: ", ")).font(.caption).lineLimit(1)
+                        .foregroundStyle(p.secondary)
+                }
+                Spacer(minLength: 0)
+                Button { move(i, to: i - 1) } label: {
+                    Image(systemName: "chevron.up").frame(width: 40, height: 40)
+                }
+                .disabled(i == 0)
+                .accessibilityLabel(tr("move_up"))
+                Button { move(i, to: i + 1) } label: {
+                    Image(systemName: "chevron.down").frame(width: 40, height: 40)
+                }
+                .disabled(i == detail.songs.count - 1)
+                .accessibilityLabel(tr("move_down"))
+            }
+            .buttonStyle(.plain)
+            .foregroundStyle(p.accent)
+            .padding(.horizontal, 20)
+            .padding(.vertical, 2)
+        }
+    }
+
+    private func sortLabel(_ order: SortOrder) -> String {
+        switch order {
+        case .title: tr("sort_title")
+        case .artist: tr("sort_artist")
+        case .album: tr("sort_album")
+        case .duration: tr("sort_duration")
+        case .reverse: tr("sort_reverse")
+        }
+    }
+
+    private func move(_ from: Int, to: Int) {
+        if let d = model.move(in: id, from: from, to: to) {
+            withAnimation(.easeInOut(duration: 0.15)) { detail = d }
+        }
+    }
+
+    @ViewBuilder
+    private func songRows(_ detail: PlaylistDetail) -> some View {
+        if !detail.songs.isEmpty {
+            searchField
+        }
+        let shown = shownIndices(detail)
+        if shown.isEmpty, !detail.songs.isEmpty {
+            note(trf("playlist_no_matches", query.trimmingCharacters(in: .whitespaces)))
+        }
+        ForEach(shown, id: \.self) { i in
+            let song = detail.songs[i]
+            let item = QueueItem(song: song, video: detail.videos[safe: i] ?? nil, playlistId: detail.id)
+            let current = model.player?.current?.playlistId == detail.id
+                && model.player?.current?.title == song.title
+            SongRow(
+                video: item.video, title: song.title,
+                subtitle: song.artists.joined(separator: ", "),
+                current: current, playing: current && (model.player?.playing ?? false),
+                action: { play(detail, from: i) }
+            ) {
+                SongMenu(item: item, onRemove: detail.editable ? {
+                    self.detail = model.remove(at: i, from: detail.id)
+                } : nil)
+            }
+            .padding(.horizontal, 20)
+        }
+        recommendations(detail)
     }
 
     /// Buscador dentro de la playlist: título, artista o álbum, sin

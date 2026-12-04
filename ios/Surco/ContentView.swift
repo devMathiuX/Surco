@@ -32,6 +32,12 @@ struct ContentView: View {
                         .environment(\.palette, p)
                         .environment(model)
                 }
+                .sheet(item: Binding(get: { model.changeVideoFor }, set: { model.changeVideoFor = $0 })) { item in
+                    ChangeVideoSheet(item: item)
+                        .presentationDetents([.medium, .large])
+                        .environment(\.palette, p)
+                        .environment(model)
+                }
                 .overlay(alignment: .top) { NoticeView() }
                 // Links de playlists compartidas: a Biblioteca, y se abre ahí.
                 .onOpenURL { url in

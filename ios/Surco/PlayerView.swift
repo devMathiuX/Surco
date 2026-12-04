@@ -7,6 +7,7 @@ struct PlayerView: View {
     let player: Player
     @State private var scrub: Double?
     @State private var showQueue = false
+    @State private var changingVideo: QueueItem?
 
     var body: some View {
         ZStack {
@@ -46,10 +47,27 @@ struct PlayerView: View {
                     if let error = player.error {
                         Text(error).font(.footnote).foregroundStyle(.red).multilineTextAlignment(.center)
                     }
-                    Button { showQueue = true } label: {
-                        Label(tr("queue"), systemImage: "list.bullet")
-                            .font(.subheadline.weight(.medium))
-                            .foregroundStyle(p.secondary)
+                    SleepLabel(player: player)
+                    HStack {
+                        SleepMenu(player: player)
+                        Spacer()
+                        Button { showQueue = true } label: {
+                            Label(tr("queue"), systemImage: "list.bullet")
+                                .font(.subheadline.weight(.medium))
+                                .foregroundStyle(p.secondary)
+                        }
+                        Spacer()
+                        if item.song != nil {
+                            Button { changingVideo = item } label: {
+                                Image(systemName: "arrow.left.arrow.right")
+                                    .font(.title3)
+                                    .foregroundStyle(p.secondary)
+                                    .frame(width: 44, height: 44)
+                            }
+                            .accessibilityLabel(tr("change_video"))
+                        } else {
+                            Color.clear.frame(width: 44, height: 44)
+                        }
                     }
                     .padding(.bottom, 12)
                 }
@@ -60,6 +78,12 @@ struct PlayerView: View {
         }
         .sheet(isPresented: $showQueue) {
             QueueView(player: player)
+                .presentationDetents([.medium, .large])
+                .environment(\.palette, p)
+                .environment(model)
+        }
+        .sheet(item: $changingVideo) { item in
+            ChangeVideoSheet(item: item)
                 .presentationDetents([.medium, .large])
                 .environment(\.palette, p)
                 .environment(model)
