@@ -79,7 +79,20 @@ final class Player {
 
     @ObservationIgnored private let core: Core
     @ObservationIgnored private let loader: AudioLoader
-    @ObservationIgnored private let player = AVPlayer()
+    @ObservationIgnored private var player = AVPlayer()
+    /// Transición: dos AVPlayer que se turnan. Mientras uno termina su
+    /// canción bajando, el de reserva arranca la siguiente subiendo y pasa a
+    /// ser `player`.
+    @ObservationIgnored private var standby = AVPlayer()
+    /// El que está terminando su canción durante la transición.
+    @ObservationIgnored private var outgoing: AVPlayer?
+    @ObservationIgnored private var outgoingGain: Float = 1
+    @ObservationIgnored private var fadeFrom = Date.distantPast
+    @ObservationIgnored private var fadeLen: Double = 1
+    /// Elemento de la cola (y su video) que quedó preparado en el de reserva.
+    @ObservationIgnored private var standbyFor: UUID?
+    @ObservationIgnored private var standbyVideo: String?
+    @ObservationIgnored private var standbyItem: AVPlayerItem?
     @ObservationIgnored private var timeObserver: Any?
     @ObservationIgnored private var endObserver: NSObjectProtocol?
     @ObservationIgnored private var statusObserver: NSKeyValueObservation?
@@ -116,7 +129,18 @@ final class Player {
         self.core = core
         loader = AudioLoader(core: core)
         player.automaticallyWaitsToMinimizeStalling = true
+        standby.automaticallyWaitsToMinimizeStalling = true
         try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .default)
+        attachObservers()
+        repeatMode = RepeatMode(rawValue: UserDefaults.standard.string(forKey: "repeat") ?? "") ?? .off
+        setupRemote()
+        observeSession()
+        restoreQueue()
+        Task { await core.warmUp() }
+    }
+
+    /// La barra (cada 0,5 s) y el volumen (cada 0,1 s) siguen al `player` actual.
+    private func attachObservers() {
         timeObserver = player.addPeriodicTimeObserver(
             forInterval: CMTime(seconds: 0.5, preferredTimescale: 600), queue: .main
         ) { [weak self] time in
@@ -128,11 +152,13 @@ final class Player {
         ) { [weak self] time in
             MainActor.assumeIsolated { self?.volumeTick(time) }
         }
-        repeatMode = RepeatMode(rawValue: UserDefaults.standard.string(forKey: "repeat") ?? "") ?? .off
-        setupRemote()
-        observeSession()
-        restoreQueue()
-        Task { await core.warmUp() }
+    }
+
+    private func detachObservers() {
+        if let timeObserver { player.removeTimeObserver(timeObserver) }
+        if let volumeObserver { player.removeTimeObserver(volumeObserver) }
+        timeObserver = nil
+        volumeObserver = nil
     }
 
     // MARK: Cola
@@ -237,6 +263,7 @@ final class Player {
         }
         if playing {
             player.pause()
+            finishFade()
         } else {
             try? AVAudioSession.sharedInstance().setActive(true)
             player.play()
@@ -297,6 +324,8 @@ final class Player {
         duration = Double(queue[i].song?.durationMs ?? 0) / 1000
         knownDuration = 0
         prefetchTask?.cancel()
+        finishFade()
+        dropStandby()
         player.pause()
         player.replaceCurrentItem(with: nil)
         updateNowPlaying()
@@ -320,11 +349,17 @@ final class Player {
         }
     }
 
-    private func start(video: String, item: QueueItem) {
-        AudioLoader.lastError = nil
+    private func makeItem(video: String) -> AVPlayerItem {
         let asset = AVURLAsset(url: AudioLoader.url(video: video))
         asset.resourceLoader.setDelegate(loader, queue: loader.queue)
-        let playerItem = AVPlayerItem(asset: asset)
+        return AVPlayerItem(asset: asset)
+    }
+
+    /// Pone a sonar un video. Con `prepared`, el ítem ya está cargado en
+    /// `player` (la transición): solo falta anotarlo y seguirlo.
+    private func start(video: String, item: QueueItem, prepared: AVPlayerItem? = nil) {
+        AudioLoader.lastError = nil
+        let playerItem = prepared ?? makeItem(video: video)
         statusObserver = playerItem.observe(\.status) { [weak self] observed, _ in
             let failed = observed.status == .failed
             let message = AudioLoader.lastError ?? observed.error.map { "\($0)" }
@@ -364,10 +399,14 @@ final class Player {
                 }
             }
         }
-        let paused = pauseOnStart
+        let paused = pauseOnStart && prepared == nil
         pauseOnStart = false
         player.volume = volumeFor(time: pendingSeek)
-        player.replaceCurrentItem(with: playerItem)
+        if prepared == nil {
+            player.replaceCurrentItem(with: playerItem)
+        } else {
+            loading = false
+        }
         if !paused {
             try? AVAudioSession.sharedInstance().setActive(true)
             player.play()
@@ -493,18 +532,23 @@ final class Player {
     /// subida y bajada de la transición y los últimos 10 s del temporizador.
     private func volumeFor(time t: Double) -> Float {
         var volume: Float = normalize ? normalizeGain(loudnessDb: loudnessDb) : 1
-        let total = knownDuration > 0 ? knownDuration : duration
-        if crossfade > 0, total > crossfade * 2 {
-            let fadeIn = t / crossfade
-            let fadeOut = (total - t) / crossfade
-            let level = max(0, min(1, min(fadeIn, fadeOut)))
-            volume *= Float(sin(level * .pi / 2))
+        if outgoing != nil {
+            // Transición: la que entra sube mientras la otra baja.
+            volume *= Float(sin(fadeLevel * .pi / 2))
         }
-        if let sleepAt {
-            let left = sleepAt.timeIntervalSinceNow
-            if left < 10 { volume *= Float(max(0, left) / 10) }
-        }
-        return volume
+        return volume * sleepFade
+    }
+
+    /// Avance de la transición (0-1).
+    private var fadeLevel: Double {
+        min(1, max(0, Date().timeIntervalSince(fadeFrom) / fadeLen))
+    }
+
+    /// Los últimos 10 s del temporizador bajan el volumen.
+    private var sleepFade: Float {
+        guard let sleepAt else { return 1 }
+        let left = sleepAt.timeIntervalSinceNow
+        return left < 10 ? Float(max(0, left) / 10) : 1
     }
 
     private func volumeTick(_ time: CMTime) {
@@ -512,12 +556,90 @@ final class Player {
         if let sleepAt, sleepAt.timeIntervalSinceNow <= 0, playing {
             self.sleepAt = nil
             player.pause()
+            finishFade()
             playing = false
             updateNowPlaying()
             saveQueue()
         }
         let t = time.seconds.isFinite ? time.seconds : 0
+        crossfadeStep(at: t)
+        if let out = outgoing {
+            let x = fadeLevel
+            out.volume = outgoingGain * Float(cos(x * .pi / 2)) * sleepFade
+            if x >= 1 { finishFade() }
+        }
         player.volume = volumeFor(time: t)
+    }
+
+    // MARK: Transición
+
+    /// Unos segundos antes del final carga la siguiente en el de reserva y,
+    /// cuando quedan los segundos de la transición, la arranca.
+    private func crossfadeStep(at t: Double) {
+        guard outgoing == nil else { return }
+        guard crossfade > 0, playing, !loading, repeatMode != .one, !sleepEnd,
+              let index, queue.indices.contains(index + 1), knownDuration > crossfade * 3 else {
+            if standbyFor != nil, !playing || crossfade == 0 { dropStandby() }
+            return
+        }
+        let left = knownDuration - t
+        let next = queue[index + 1]
+        if standbyFor != nil, standbyFor != next.id || standbyVideo != next.video { dropStandby() }
+        if left <= crossfade + 15, standbyFor == nil, let video = next.video {
+            let item = makeItem(video: video)
+            standby.volume = 0
+            standby.replaceCurrentItem(with: item)
+            standby.pause()
+            standbyFor = next.id
+            standbyVideo = video
+            standbyItem = item
+        }
+        if left <= crossfade, left > 1, standbyFor == next.id, let item = standbyItem,
+           let video = standbyVideo, item.status == .readyToPlay {
+            startFade(to: index + 1, video: video, item: item, length: min(left, crossfade))
+        }
+    }
+
+    /// El de reserva pasa a ser `player` con la siguiente; el otro termina
+    /// su canción bajando el volumen.
+    private func startFade(to i: Int, video: String, item: AVPlayerItem, length: Double) {
+        outgoingGain = normalize ? normalizeGain(loudnessDb: loudnessDb) : 1
+        detachObservers()
+        let old = player
+        player = standby
+        standby = old
+        outgoing = old
+        standbyFor = nil
+        standbyVideo = nil
+        standbyItem = nil
+        fadeFrom = Date()
+        fadeLen = max(length, 0.5)
+        attachObservers()
+        index = i
+        error = nil
+        position = 0
+        pendingSeek = 0
+        loudnessDb = nil
+        duration = Double(queue[i].song?.durationMs ?? 0) / 1000
+        knownDuration = 0
+        prefetchTask?.cancel()
+        player.volume = 0
+        start(video: video, item: queue[i], prepared: item)
+    }
+
+    /// Terminó la transición (o se cortó): el que bajaba queda parado.
+    private func finishFade() {
+        guard let out = outgoing else { return }
+        outgoing = nil
+        out.pause()
+        out.replaceCurrentItem(with: nil)
+    }
+
+    private func dropStandby() {
+        standbyFor = nil
+        standbyVideo = nil
+        standbyItem = nil
+        if outgoing !== standby { standby.replaceCurrentItem(with: nil) }
     }
 
     // MARK: Llamadas, Siri, auriculares
@@ -546,6 +668,7 @@ final class Player {
             // Se desconectaron los auriculares: AVPlayer ya pausó.
             MainActor.assumeIsolated {
                 guard let self, self.playing else { return }
+                self.finishFade()
                 self.player.pause()
                 self.playing = false
                 self.updateNowPlaying()
@@ -569,6 +692,7 @@ final class Player {
     private func interrupted(_ type: AVAudioSession.InterruptionType?, resume: Bool) {
         switch type {
         case .some(.began):
+            finishFade()
             if playing {
                 resumeAfterInterruption = true
                 playing = false
