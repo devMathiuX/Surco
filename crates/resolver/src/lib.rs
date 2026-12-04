@@ -271,7 +271,9 @@ impl Resolver {
                 if let Some(i) = ranked.iter().position(|c| c.candidate.id == m.youtube_id) {
                     let current = ranked.remove(i);
                     ranked.insert(0, current);
-                } else if let Some(current) = m.candidates.iter().find(|c| c.candidate.id == m.youtube_id) {
+                } else if let Some(current) =
+                    m.candidates.iter().find(|c| c.candidate.id == m.youtube_id)
+                {
                     ranked.insert(0, current.clone());
                 }
                 m.candidates = ranked;

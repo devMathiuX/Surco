@@ -43,10 +43,17 @@ fn next_song_starts_before_the_end_and_without_gap() {
         if s.auto_advances == 1 {
             assert_eq!(s.source.as_ref(), Some(&second));
             // Sin transición tardaría ~3 s (lo que le quedaba a la primera).
-            assert!(start.elapsed() < Duration::from_millis(2500), "{:?}", start.elapsed());
+            assert!(
+                start.elapsed() < Duration::from_millis(2500),
+                "{:?}",
+                start.elapsed()
+            );
             break;
         }
-        assert!(start.elapsed() < Duration::from_secs(10), "no avanzó: {s:?}");
+        assert!(
+            start.elapsed() < Duration::from_secs(10),
+            "no avanzó: {s:?}"
+        );
         std::thread::sleep(Duration::from_millis(5));
     }
     // La siguiente sigue sonando después de que la primera se calla.

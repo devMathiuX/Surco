@@ -918,8 +918,7 @@ impl Surco {
             Message::Researched(key, result) => match result {
                 Ok(m) => {
                     self.persist_match(&key, &m);
-                    self.resolutions
-                        .insert(key, playback::TrackRes::Done(m));
+                    self.resolutions.insert(key, playback::TrackRes::Done(m));
                 }
                 Err(e) => {
                     self.chooser_popup = false;

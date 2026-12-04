@@ -735,7 +735,9 @@ mod tests {
         // Suena un poco sola, después entra la otra en 4000 cuadros.
         // (Sin comparar valores exactos: otras pruebas cambian el ecualizador global.)
         let first: Vec<f32> = out.by_ref().take(2000).collect();
-        let incoming = RingSource::new(Arc::clone(&new), spec).unwrap().fade_in(4000);
+        let incoming = RingSource::new(Arc::clone(&new), spec)
+            .unwrap()
+            .fade_in(4000);
         old.crossfade_into(incoming, 4000);
         let rest: Vec<f32> = out.collect();
         // La transición empieza en el lote siguiente (cada `BATCH` muestras):

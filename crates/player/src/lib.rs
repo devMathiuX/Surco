@@ -880,7 +880,10 @@ impl Engine {
         };
         // Con transición, la siguiente entra mezclada (ver `maybe_crossfade`)
         // mientras a la actual le quede algo por sonar.
-        let current = self.current.as_ref().and_then(|c| Some((c.shared.as_ref()?, c.spec?)));
+        let current = self
+            .current
+            .as_ref()
+            .and_then(|c| Some((c.shared.as_ref()?, c.spec?)));
         if let Some((cur, cur_spec)) = current {
             if !mix::crossfade().is_zero()
                 && cur_spec == spec

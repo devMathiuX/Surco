@@ -63,9 +63,7 @@ pub fn sort_tracks(tracks: &mut [Track], by: SortBy) {
     let text = |s: &str| fold(s.trim());
     match by {
         SortBy::Title => tracks.sort_by_cached_key(|t| text(&t.title)),
-        SortBy::Artist => {
-            tracks.sort_by_cached_key(|t| (text(t.main_artist()), text(&t.title)))
-        }
+        SortBy::Artist => tracks.sort_by_cached_key(|t| (text(t.main_artist()), text(&t.title))),
         SortBy::Album => tracks.sort_by_cached_key(|t| {
             (
                 t.album.as_deref().map(text).unwrap_or_default(),
@@ -198,7 +196,11 @@ mod tests {
 
     #[test]
     fn sorts_and_moves_tracks() {
-        let mut v = vec![t("Ébano", "Zeta", 200), t("abril", "Beta", 100), t("Casa", "beta", 300)];
+        let mut v = vec![
+            t("Ébano", "Zeta", 200),
+            t("abril", "Beta", 100),
+            t("Casa", "beta", 300),
+        ];
         sort_tracks(&mut v, SortBy::Title);
         let titles: Vec<_> = v.iter().map(|t| t.title.as_str()).collect();
         assert_eq!(titles, ["abril", "Casa", "Ébano"]);

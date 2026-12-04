@@ -845,11 +845,9 @@ impl Surco {
                         } else {
                             mouse::Interaction::Grab
                         }),
-                    container(
-                        text(tr!("Arrastrá para mover", "Drag to move")).size(theme::SIZE_S),
-                    )
-                    .padding(6)
-                    .style(theme::card),
+                    container(text(tr!("Arrastrá para mover", "Drag to move")).size(theme::SIZE_S))
+                        .padding(6)
+                        .style(theme::card),
                     tooltip::Position::Right,
                 )
                 .into()
@@ -925,12 +923,10 @@ impl Surco {
             let row: Element<'_, Message> = match drag {
                 Some(d) => {
                     let target = d.to == i && d.from != i;
-                    mouse_area(
-                        container(row).style(theme::queue_row(false, target, d.from == i)),
-                    )
-                    .on_enter(Message::DragOver(DragList::Playlist, i))
-                    .on_release(Message::DragEnd)
-                    .into()
+                    mouse_area(container(row).style(theme::queue_row(false, target, d.from == i)))
+                        .on_enter(Message::DragOver(DragList::Playlist, i))
+                        .on_release(Message::DragEnd)
+                        .into()
                 }
                 None => row.into(),
             };

@@ -197,11 +197,7 @@ impl Surco {
             match now {
                 // La cola es justo la playlist: se rearma con el orden nuevo.
                 Some(now) if a.tracks == old => {
-                    let start = playlist
-                        .tracks
-                        .iter()
-                        .position(|t| *t == now)
-                        .unwrap_or(0);
+                    let start = playlist.tracks.iter().position(|t| *t == now).unwrap_or(0);
                     a.queue = Queue::new(
                         playlist.tracks.len(),
                         start,
@@ -558,8 +554,10 @@ impl Surco {
             return Task::none();
         };
         let key = cache_key(&track);
-        let enough = matches!(self.resolutions.get(&key), Some(TrackRes::Done(m)) if m.candidates.len() > 1);
-        let (false, Some(resolver), Some(rt)) = (enough, self.resolver.clone(), RUNTIME.get()) else {
+        let enough =
+            matches!(self.resolutions.get(&key), Some(TrackRes::Done(m)) if m.candidates.len() > 1);
+        let (false, Some(resolver), Some(rt)) = (enough, self.resolver.clone(), RUNTIME.get())
+        else {
             return Task::none();
         };
         let job = rt.spawn(async move { resolver.research(&track).await });

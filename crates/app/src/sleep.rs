@@ -119,14 +119,13 @@ impl Surco {
             Some(Sleep::At(at)) => {
                 let left = at.saturating_duration_since(Instant::now()).as_secs();
                 let min = left.div_ceil(60);
-                trf!(
-                    "Se pausa en {min} min",
-                    "Pauses in {min} min"
-                )
+                trf!("Se pausa en {min} min", "Pauses in {min} min")
             }
-            Some(Sleep::EndOfSong) => {
-                tr!("Se pausa al terminar esta canción", "Pauses when this song ends").into()
-            }
+            Some(Sleep::EndOfSong) => tr!(
+                "Se pausa al terminar esta canción",
+                "Pauses when this song ends"
+            )
+            .into(),
             None => tr!("Temporizador para dormir", "Sleep timer").into(),
         }
     }

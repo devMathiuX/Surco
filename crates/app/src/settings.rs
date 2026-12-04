@@ -378,6 +378,12 @@ pub fn scaled(current: u32, dir: i32) -> u32 {
     }
 }
 
+/// Le pasa al motor el volumen parejo y la transición.
+fn apply_mix(s: &Settings) {
+    surco_player::mix::set_normalize(s.normalize);
+    surco_player::mix::set_crossfade(std::time::Duration::from_secs(u64::from(s.crossfade)));
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -412,10 +418,4 @@ mod tests {
         }
         assert_eq!(Precache::from_key("raro"), Precache::Off);
     }
-}
-
-/// Le pasa al motor el volumen parejo y la transición.
-fn apply_mix(s: &Settings) {
-    surco_player::mix::set_normalize(s.normalize);
-    surco_player::mix::set_crossfade(std::time::Duration::from_secs(u64::from(s.crossfade)));
 }

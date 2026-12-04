@@ -564,7 +564,10 @@ fn parse_player(v: &Value) -> Result<StreamInfo> {
         .as_f64()
         .or_else(|| audio["loudnessDb"].as_f64())
         .or_else(|| {
-            Some(audio["trackAbsoluteLoudnessLkfs"].as_f64()? - audio["loudnessTargetLkfs"].as_f64()?)
+            Some(
+                audio["trackAbsoluteLoudnessLkfs"].as_f64()?
+                    - audio["loudnessTargetLkfs"].as_f64()?,
+            )
         })
         .filter(|db| db.is_finite())
         .map(|db| db as f32);

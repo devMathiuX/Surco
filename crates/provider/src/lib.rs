@@ -284,7 +284,11 @@ impl Provider {
             return Some(db);
         }
         let path = self.loudness_path(video)?;
-        let db = std::fs::read_to_string(path).ok()?.trim().parse::<f32>().ok()?;
+        let db = std::fs::read_to_string(path)
+            .ok()?
+            .trim()
+            .parse::<f32>()
+            .ok()?;
         let db = db.is_finite().then_some(db)?;
         if let Ok(mut map) = self.loudness.lock() {
             map.insert(video.to_owned(), db);

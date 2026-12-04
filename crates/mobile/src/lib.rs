@@ -629,7 +629,11 @@ impl Core {
     /// candidatos (de una playlist compartida, de una recomendada…), los busca.
     pub async fn video_options(&self, song: Song) -> Result<Resolved> {
         let track = Track::from(song);
-        if let Some(m) = self.resolver.cached(&track).filter(|m| m.candidates.len() > 1) {
+        if let Some(m) = self
+            .resolver
+            .cached(&track)
+            .filter(|m| m.candidates.len() > 1)
+        {
             return Ok(m.into());
         }
         let m = self.resolver.research(&track).await?;
