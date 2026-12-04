@@ -39,6 +39,8 @@ import androidx.compose.material.icons.filled.AllInclusive
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Email
 import androidx.compose.material.icons.filled.GraphicEq
+import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.Hexagon
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.KeyboardArrowDown
@@ -114,6 +116,32 @@ internal fun SettingsScreen(vm: SurcoViewModel) {
                         uncheckedThumbColor = P.textSecondary,
                         uncheckedBorderColor = P.border,
                     ),
+                )
+            }
+        }
+        item {
+            SettingRow(Icons.AutoMirrored.Filled.VolumeUp, stringResource(R.string.normalize), stringResource(R.string.normalize_hint), onClick = { vm.toggleNormalize() }) {
+                Switch(
+                    checked = vm.normalize,
+                    onCheckedChange = { vm.toggleNormalize() },
+                    colors = SwitchDefaults.colors(
+                        checkedTrackColor = P.accent,
+                        checkedThumbColor = P.onAccent,
+                        uncheckedTrackColor = P.raised,
+                        uncheckedThumbColor = P.textSecondary,
+                        uncheckedBorderColor = P.border,
+                    ),
+                )
+            }
+        }
+        item {
+            // Tocar pasa al largo siguiente: No, 3, 6, 10 s.
+            val steps = io.github.devmathiux.surco.playback.Mix.CROSSFADES
+            val next = steps[(steps.indexOf(vm.crossfade) + 1).mod(steps.size)]
+            SettingRow(Icons.Filled.Tune, stringResource(R.string.crossfade), stringResource(R.string.crossfade_hint), onClick = { vm.changeCrossfade(next) }) {
+                Text(
+                    if (vm.crossfade == 0) stringResource(R.string.off) else stringResource(R.string.crossfade_seconds, vm.crossfade),
+                    color = if (vm.crossfade == 0) P.textSecondary else P.accent,
                 )
             }
         }

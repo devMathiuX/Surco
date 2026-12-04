@@ -11,12 +11,15 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.session.MediaController
+import androidx.media3.session.SessionCommand
 import androidx.media3.session.SessionToken
 import io.github.devmathiux.surco.core.Song
 import io.github.devmathiux.surco.playback.PlaybackService
 import io.github.devmathiux.surco.playback.Playable
+import io.github.devmathiux.surco.playback.SleepTimer
 import io.github.devmathiux.surco.playback.historySong
 import io.github.devmathiux.surco.playback.videoMediaItem
+import io.github.devmathiux.surco.playback.withVideo
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -38,6 +41,8 @@ data class NowPlaying(
     val shuffle: Boolean = false,
     val repeat: Int = Player.REPEAT_MODE_OFF,
     val index: Int = 0,
+    /** Es una canción (de una playlist), no un video suelto: se le puede cambiar el video. */
+    val fromSong: Boolean = false,
 )
 
 /** Un elemento de la cola tal como se muestra. */
@@ -63,6 +68,13 @@ class PlayerConnection {
     var error by mutableStateOf<String?>(null)
         private set
 
+    /** Temporizador para dormir: hora en que se pausa (epoch ms, 0 = no). */
+    var sleepAt by mutableLongStateOf(0L)
+        private set
+    /** Temporizador: pausa al terminar la canción que suena. */
+    var sleepEnd by mutableStateOf(false)
+        private set
+
     /** De dónde viene lo que suena ("Búsqueda", el nombre de la playlist…). */
     var source by mutableStateOf<String?>(null)
         private set
@@ -70,7 +82,15 @@ class PlayerConnection {
     suspend fun connect(context: Context, scope: CoroutineScope) {
         if (controller != null) return
         val token = SessionToken(context, ComponentName(context, PlaybackService::class.java))
-        val c = MediaController.Builder(context, token).buildAsync().await()
+        val c = MediaController.Builder(context, token)
+            .setListener(object : MediaController.Listener {
+                override fun onExtrasChanged(controller: MediaController, extras: android.os.Bundle) {
+                    readSleep(extras)
+                }
+            })
+            .buildAsync()
+            .await()
+        readSleep(c.sessionExtras)
         c.addListener(object : Player.Listener {
             override fun onEvents(player: Player, events: Player.Events) {
                 refresh(player)
@@ -91,6 +111,38 @@ class PlayerConnection {
                 duration = c.duration.takeIf { it > 0 } ?: 0L
                 delay(500)
             }
+        }
+    }
+
+    private fun readSleep(extras: android.os.Bundle) {
+        sleepAt = extras.getLong(SleepTimer.AT)
+        sleepEnd = extras.getBoolean(SleepTimer.END)
+    }
+
+    /** Temporizador: pausar en `minutes` minutos, al terminar la canción (`end`) o apagarlo. */
+    fun setSleep(minutes: Int, end: Boolean) {
+        val c = controller ?: return
+        val args = android.os.Bundle().apply {
+            putInt(SleepTimer.MINUTES, minutes)
+            putBoolean(SleepTimer.END, end)
+        }
+        c.sendCustomCommand(SessionCommand(SleepTimer.COMMAND, android.os.Bundle.EMPTY), args)
+    }
+
+    /**
+     * Cambió el video de la canción `song`: si está en la cola, se reemplaza
+     * (la que suena sigue desde el mismo segundo con el video nuevo).
+     */
+    fun changeVideo(song: Song, video: String) {
+        val c = controller ?: return
+        for (i in 0 until c.mediaItemCount) {
+            val item = c.getMediaItemAt(i)
+            val playable = (item.localConfiguration?.uri ?: item.requestMetadata.mediaUri)?.let(Playable::parse)
+            if ((playable as? Playable.FromSong)?.song != song) continue
+            val current = i == c.currentMediaItemIndex
+            val position = c.currentPosition
+            c.replaceMediaItem(i, item.withVideo(video))
+            if (current) c.seekTo(i, position)
         }
     }
 
@@ -116,6 +168,7 @@ class PlayerConnection {
             shuffle = p.shuffleModeEnabled,
             repeat = p.repeatMode,
             index = p.currentMediaItemIndex,
+            fromSong = playable is Playable.FromSong,
         )
     }
 

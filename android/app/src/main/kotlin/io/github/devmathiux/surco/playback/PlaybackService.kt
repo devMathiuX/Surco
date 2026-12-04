@@ -21,12 +21,16 @@ import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.session.DefaultMediaNotificationProvider
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
+import androidx.media3.session.SessionCommand
+import androidx.media3.session.SessionResult
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 import io.github.devmathiux.surco.MainActivity
 import io.github.devmathiux.surco.R
 import io.github.devmathiux.surco.core
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
@@ -70,6 +74,17 @@ class PlaybackService : MediaSessionService() {
 
     /** Títulos de lo que ya sonó (para no traer otra versión de lo mismo). */
     private val playedTitles = java.util.Collections.synchronizedList(mutableListOf<String>())
+
+    /** Cuánto más fuerte que la referencia suena cada elemento (dB), para el volumen parejo. */
+    private val loudness = ConcurrentHashMap<String, Float>()
+
+    /** Temporizador: hora (epoch ms) en que se pausa, o 0. */
+    @Volatile
+    private var sleepAt = 0L
+
+    /** Temporizador: pausar al terminar la canción que suena. */
+    @Volatile
+    private var sleepEnd = false
 
     /** Video desde el que se pidieron parecidas por última vez. */
     private var radioSeed: String? = null
@@ -121,6 +136,13 @@ class PlaybackService : MediaSessionService() {
             .setWakeMode(C.WAKE_MODE_NETWORK)
             .build()
         player.addListener(Listener(player))
+        Mix.load(core)
+        // Lo que sonaba la última vez, en pausa donde quedó.
+        QueueState.load(filesDir)?.let { saved ->
+            player.setMediaItems(saved.items, saved.index, saved.positionMs)
+            player.shuffleModeEnabled = saved.shuffle
+            player.repeatMode = saved.repeat
+        }
 
         val open = PendingIntent.getActivity(
             this, 0, Intent(this, MainActivity::class.java),
@@ -133,12 +155,81 @@ class PlaybackService : MediaSessionService() {
             .setSessionActivity(open)
             .setCallback(Callback())
             .build()
+        scope.launch { volumeLoop() }
+    }
+
+    /**
+     * Cada 100 ms mientras suena: volumen parejo, transición entre canciones
+     * y temporizador (que baja el volumen los últimos segundos). Cada 10 s
+     * guarda la cola para retomarla.
+     */
+    private suspend fun volumeLoop() {
+        var sinceSave = 0L
+        while (kotlinx.coroutines.currentCoroutineContext().isActive) {
+            val player = session?.player
+            if (player == null || !player.isPlaying) {
+                delay(500)
+                continue
+            }
+            delay(100)
+            sinceSave += 100
+            if (sinceSave >= SAVE_EVERY_MS) {
+                sinceSave = 0
+                saveQueue()
+            }
+            val now = System.currentTimeMillis()
+            var sleepFade = 1f
+            if (sleepAt > 0) {
+                val left = sleepAt - now
+                if (left <= 0) {
+                    player.pause()
+                    setSleep(0, false)
+                    continue
+                }
+                if (left < SLEEP_FADE_MS) sleepFade = left.toFloat() / SLEEP_FADE_MS
+            }
+            val item = player.currentMediaItem
+            val norm = if (Mix.normalize) io.github.devmathiux.surco.core.normalizeGain(item?.mediaId?.let(loudness::get)) else 1f
+            val fade = Mix.fade(player.currentPosition, player.duration.takeIf { it > 0 } ?: 0L)
+            val target = (norm * fade * sleepFade).coerceIn(0f, 1f)
+            if (kotlin.math.abs(player.volume - target) > 0.004f) player.volume = target
+        }
+    }
+
+    /** Guarda la cola para seguir donde quedó al volver a abrir. */
+    private fun saveQueue() {
+        val player = session?.player ?: return
+        runCatching {
+            val state = QueueState.capture(player)
+            if (state == null) QueueState.clear(filesDir) else state.save(filesDir)
+        }.onFailure { Log.w(TAG, "no se pudo guardar la cola", it) }
+    }
+
+    /**
+     * Temporizador para dormir: pausar en `minutes` minutos, al terminar la
+     * canción (`end`) o apagarlo (0 y false). Lo que queda se publica en los
+     * extras de la sesión para la interfaz.
+     */
+    private fun setSleep(minutes: Int, end: Boolean) {
+        sleepAt = if (minutes > 0) System.currentTimeMillis() + minutes * 60_000L else 0L
+        sleepEnd = end && minutes <= 0
+        session?.player?.let { p ->
+            (p as? ExoPlayer)?.pauseAtEndOfMediaItems = sleepEnd
+            if (sleepAt == 0L && !sleepEnd) p.volume = 1f
+        }
+        session?.setSessionExtras(
+            android.os.Bundle().apply {
+                putLong(SleepTimer.AT, sleepAt)
+                putBoolean(SleepTimer.END, sleepEnd)
+            },
+        )
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = session
 
     /** Si se cierra la app desde recientes estando en pausa, se apaga todo. */
     override fun onTaskRemoved(rootIntent: Intent?) {
+        saveQueue()
         val player = session?.player
         if (player == null || !player.playWhenReady || player.mediaItemCount == 0) {
             stopSelf()
@@ -146,6 +237,7 @@ class PlaybackService : MediaSessionService() {
     }
 
     override fun onDestroy() {
+        saveQueue()
         scope.cancel()
         session?.run {
             player.release()
@@ -169,6 +261,7 @@ class PlaybackService : MediaSessionService() {
                 }
                 if (videos.put(mediaKey, video) == null) showArtwork(mediaKey, video)
                 val stream = core.stream(video, refresh.remove(mediaKey))
+                stream.loudnessDb?.let { loudness[mediaKey] = it }
                 recordIfCurrent(mediaKey, playable)
                 stream
             }
@@ -259,6 +352,18 @@ class PlaybackService : MediaSessionService() {
             videoOf(mediaItem)?.let(played::add)
             mediaItem.mediaMetadata.title?.let { playedTitles.add(it.toString()) }
             extendQueue()
+            saveQueue()
+        }
+
+        override fun onIsPlayingChanged(isPlaying: Boolean) {
+            if (!isPlaying) saveQueue()
+        }
+
+        override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+            // Temporizador "al terminar esta canción": ya pausó, se apaga.
+            if (reason == Player.PLAY_WHEN_READY_CHANGE_REASON_END_OF_MEDIA_ITEM && sleepEnd) {
+                setSleep(0, false)
+            }
         }
 
         override fun onRepeatModeChanged(repeatMode: Int) {
@@ -294,6 +399,31 @@ class PlaybackService : MediaSessionService() {
 
     /** Arma los `MediaItem` que manda la interfaz (o Android Auto, Bluetooth…). */
     private inner class Callback : MediaSession.Callback {
+        override fun onConnect(
+            session: MediaSession,
+            controller: MediaSession.ControllerInfo,
+        ): MediaSession.ConnectionResult {
+            val commands = MediaSession.ConnectionResult.DEFAULT_SESSION_COMMANDS.buildUpon()
+                .add(SessionCommand(SleepTimer.COMMAND, android.os.Bundle.EMPTY))
+                .build()
+            return MediaSession.ConnectionResult.AcceptedResultBuilder(session)
+                .setAvailableSessionCommands(commands)
+                .build()
+        }
+
+        override fun onCustomCommand(
+            session: MediaSession,
+            controller: MediaSession.ControllerInfo,
+            customCommand: SessionCommand,
+            args: android.os.Bundle,
+        ): ListenableFuture<SessionResult> {
+            if (customCommand.customAction == SleepTimer.COMMAND) {
+                setSleep(args.getInt(SleepTimer.MINUTES), args.getBoolean(SleepTimer.END))
+                return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
+            }
+            return super.onCustomCommand(session, controller, customCommand, args)
+        }
+
         override fun onAddMediaItems(
             mediaSession: MediaSession,
             controller: MediaSession.ControllerInfo,
@@ -321,5 +451,18 @@ class PlaybackService : MediaSessionService() {
         private const val RADIO_AHEAD = 1
         /** Parecidas que se agregan cada vez. */
         private const val RADIO_BATCH = 15
+        /** Cada cuánto se guarda la cola mientras suena. */
+        private const val SAVE_EVERY_MS = 10_000L
+        /** El temporizador baja el volumen en estos últimos ms. */
+        private const val SLEEP_FADE_MS = 10_000L
     }
+}
+
+/** Temporizador para dormir: comando de la sesión y sus datos. */
+object SleepTimer {
+    const val COMMAND = "io.github.devmathiux.surco.SLEEP"
+    const val MINUTES = "minutes"
+    const val END = "end"
+    /** Extras de la sesión: hora en que se pausa (epoch ms, 0 = no). */
+    const val AT = "sleepAt"
 }

@@ -31,6 +31,7 @@ import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.automirrored.filled.Sort
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.LibraryMusic
@@ -44,6 +45,8 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
@@ -243,6 +246,9 @@ private fun PlaylistScreen(vm: SurcoViewModel, player: PlayerConnection, id: Str
     val detail = vm.openPlaylist
     var renaming by remember { mutableStateOf(false) }
     var deleting by remember { mutableStateOf(false) }
+    var sorting by remember { mutableStateOf(false) }
+    // Modo "mover canciones a mano": flechas en cada fila.
+    var reordering by remember(id) { mutableStateOf(false) }
     // Lo que se busca dentro de la playlist (como en la PC). Se vacía al
     // cambiar de playlist.
     var query by remember(id) { mutableStateOf("") }
@@ -265,6 +271,25 @@ private fun PlaylistScreen(vm: SurcoViewModel, player: PlayerConnection, id: Str
     LazyColumn(contentPadding = PaddingValues(bottom = 8.dp)) {
         item {
             Header(detail.name, onBack = { vm.back() }) {
+                if (reordering) {
+                    TextButton(onClick = { reordering = false }) { Text(stringResource(R.string.sort_done), color = P.accent) }
+                    return@Header
+                }
+                if (detail.songs.size > 1) {
+                    Box {
+                        IconButton(onClick = { sorting = true }) {
+                            Icon(Icons.AutoMirrored.Filled.Sort, stringResource(R.string.sort), tint = P.textSecondary)
+                        }
+                        DropdownMenu(expanded = sorting, onDismissRequest = { sorting = false }) {
+                            val order = io.github.devmathiux.surco.core.SortOrder.entries
+                            val labels = listOf(R.string.sort_title, R.string.sort_artist, R.string.sort_album, R.string.sort_duration, R.string.sort_reverse)
+                            order.zip(labels).forEach { (o, label) ->
+                                DropdownMenuItem(text = { Text(stringResource(label)) }, onClick = { sorting = false; vm.sortPlaylist(detail.id, o) })
+                            }
+                            DropdownMenuItem(text = { Text(stringResource(R.string.sort_manual)) }, onClick = { sorting = false; query = ""; reordering = true })
+                        }
+                    }
+                }
                 if (detail.songs.isNotEmpty()) {
                     val context = LocalContext.current
                     IconButton(onClick = {
@@ -323,6 +348,26 @@ private fun PlaylistScreen(vm: SurcoViewModel, player: PlayerConnection, id: Str
                 )
             }
         }
+        if (reordering) {
+            itemsIndexed(detail.songs, key = { i, s -> "move-$i-${s.spotifyId ?: s.title}" }) { i, song ->
+                Row(
+                    Modifier.fillMaxWidth().padding(start = 20.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text(song.title, color = P.text, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(song.artists.joinToString(", "), color = P.textSecondary, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    IconButton(onClick = { vm.moveInPlaylist(detail.id, i, i - 1) }, enabled = i > 0) {
+                        Icon(Icons.Filled.KeyboardArrowUp, stringResource(R.string.move_up), tint = if (i > 0) P.text else P.textSecondary)
+                    }
+                    IconButton(onClick = { vm.moveInPlaylist(detail.id, i, i + 1) }, enabled = i < detail.songs.size - 1) {
+                        Icon(Icons.Filled.KeyboardArrowDown, stringResource(R.string.move_down), tint = if (i < detail.songs.size - 1) P.text else P.textSecondary)
+                    }
+                }
+            }
+            return@LazyColumn
+        }
         items(shown, key = { "song-$it" }) { i ->
             val song = detail.songs[i]
             val current = player.now.mediaId == items[i].mediaId
@@ -339,6 +384,7 @@ private fun PlaylistScreen(vm: SurcoViewModel, player: PlayerConnection, id: Str
                         onPlayNext = { player.enqueue(items[i], true) },
                         onEnqueue = { player.enqueue(items[i], false) },
                         onRemove = if (detail.editable) ({ vm.removeFrom(detail.id, i) }) else null,
+                        player = player,
                     )
                 },
             )

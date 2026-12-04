@@ -19,6 +19,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.QueueMusic
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Bedtime
+import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.KeyboardArrowDown
@@ -61,6 +63,8 @@ internal fun PlayerScreen(vm: SurcoViewModel, player: PlayerConnection) {
     val now = player.now
     val p = P
     var adding by remember { mutableStateOf(false) }
+    var changing by remember { mutableStateOf(false) }
+    var sleeping by remember { mutableStateOf(false) }
     val ctx = LocalContext.current
     Box(Modifier.fillMaxSize()) {
         AccentHalo(strength = 0.22f)
@@ -69,6 +73,9 @@ internal fun PlayerScreen(vm: SurcoViewModel, player: PlayerConnection) {
                 IconButton(onClick = { vm.back() }) { Icon(Icons.Filled.KeyboardArrowDown, stringResource(R.string.back), tint = p.text, modifier = Modifier.size(30.dp)) }
                 Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(stringResource(R.string.now_playing), color = p.text, fontWeight = FontWeight.SemiBold, fontSize = 18.sp)
+                    sleepLabel(player)?.let {
+                        Text(it, color = p.accent, style = MaterialTheme.typography.bodySmall, maxLines = 1)
+                    }
                     sourceLabel(player.source)?.let {
                         Text(
                             stringResource(R.string.playing_from, it),
@@ -79,6 +86,10 @@ internal fun PlayerScreen(vm: SurcoViewModel, player: PlayerConnection) {
                             textAlign = TextAlign.Center,
                         )
                     }
+                }
+                IconButton(onClick = { sleeping = true }) {
+                    val on = player.sleepAt > 0 || player.sleepEnd
+                    Icon(Icons.Filled.Bedtime, stringResource(R.string.sleep_timer), tint = if (on) p.accent else p.text)
                 }
                 IconButton(onClick = { vm.show(Screen.Queue((vm.screen as Screen.Player).from)) }) {
                     Icon(Icons.AutoMirrored.Filled.QueueMusic, stringResource(R.string.queue), tint = p.text)
@@ -115,6 +126,9 @@ internal fun PlayerScreen(vm: SurcoViewModel, player: PlayerConnection) {
                         )
                     }
                     IconButton(onClick = { adding = true }) { Icon(Icons.Filled.Add, stringResource(R.string.add_to), tint = p.text, modifier = Modifier.size(28.dp)) }
+                    if (now.fromSong) {
+                        IconButton(onClick = { changing = true }) { Icon(Icons.Filled.SwapHoriz, stringResource(R.string.change_video), tint = p.text) }
+                    }
                 }
                 videoIdOf(now)?.let { id ->
                     IconButton(onClick = {
@@ -166,6 +180,12 @@ internal fun PlayerScreen(vm: SurcoViewModel, player: PlayerConnection) {
         }
     }
     val song = now.song
+    if (changing && song != null) {
+        ChangeVideoDialog(song, vm, player, onClose = { changing = false })
+    }
+    if (sleeping) {
+        SleepDialog(player, onPicked = { vm.say(it) }, onClose = { sleeping = false })
+    }
     if (adding && song != null) {
         AddToDialog(vm.ownPlaylists(), onPick = { vm.addTo(it, song) }, onNew = { vm.createPlaylist(it, song) }, onClose = { adding = false })
     }

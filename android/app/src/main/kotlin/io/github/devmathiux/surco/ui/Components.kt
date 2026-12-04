@@ -386,16 +386,23 @@ fun SongMenuItems(
     onEnqueue: (() -> Unit)?,
     onRemove: (() -> Unit)? = null,
     onRadio: (() -> Unit)? = null,
+    /** Con el reproductor, ofrece cambiar el video (canciones de playlists). */
+    player: PlayerConnection? = null,
 ) {
     var choosing by remember { mutableStateOf(false) }
+    var changing by remember { mutableStateOf(false) }
     DropdownMenuItem(text = { Text(stringResource(R.string.favorites) + " ♥") }, onClick = { vm.toggleFavorite(song); dismiss() })
     onPlayNext?.let { DropdownMenuItem(text = { Text(stringResource(R.string.play_next)) }, onClick = { it(); dismiss() }) }
     onEnqueue?.let { DropdownMenuItem(text = { Text(stringResource(R.string.add_queue)) }, onClick = { it(); dismiss() }) }
     onRadio?.let { DropdownMenuItem(text = { Text(stringResource(R.string.start_radio)) }, onClick = { it(); dismiss() }) }
     DropdownMenuItem(text = { Text(stringResource(R.string.add_to)) }, onClick = { choosing = true })
+    if (player != null) DropdownMenuItem(text = { Text(stringResource(R.string.change_video)) }, onClick = { changing = true })
     onRemove?.let { DropdownMenuItem(text = { Text(stringResource(R.string.remove_from_playlist)) }, onClick = { it(); dismiss() }) }
     if (choosing) {
         AddToDialog(vm.ownPlaylists(), onPick = { vm.addTo(it, song) }, onNew = { vm.createPlaylist(it, song) }, onClose = { choosing = false; dismiss() })
+    }
+    if (changing && player != null) {
+        ChangeVideoDialog(song, vm, player, onClose = { changing = false; dismiss() })
     }
 }
 

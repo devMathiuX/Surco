@@ -84,6 +84,31 @@ fun videoMediaItem(id: String, title: String, channel: String?): MediaItem {
     return mediaItem("video#$id", uri, title, channel, null, thumbnail(id))
 }
 
+/**
+ * El mismo elemento con otro video (el usuario lo cambió): la canción se
+ * vuelve a cargar con ese video y su miniatura.
+ */
+fun MediaItem.withVideo(video: String): MediaItem {
+    val uri = (localConfiguration?.uri ?: requestMetadata.mediaUri) ?: return this
+    if (uri.host != "song") return this
+    val b = uri.buildUpon().clearQuery()
+    for (name in uri.queryParameterNames) {
+        if (name == "v") continue
+        uri.getQueryParameters(name).forEach { b.appendQueryParameter(name, it) }
+    }
+    val newUri = b.appendQueryParameter("v", video).build()
+    val meta = mediaMetadata.buildUpon().setArtworkUri(thumbnail(video)).build()
+    return buildUpon()
+        .setUri(newUri)
+        .setRequestMetadata(MediaItem.RequestMetadata.Builder().setMediaUri(newUri).build())
+        .setMediaMetadata(meta)
+        .build()
+}
+
+/** Un elemento guardado para retomar la cola (ver `QueueState`). */
+fun savedMediaItem(id: String, uri: Uri, title: String, artist: String?, album: String?, artwork: Uri?): MediaItem =
+    mediaItem(id, uri, title, artist, album, artwork).buildUpon().setCustomCacheKey(id).build()
+
 /** Miniatura de YouTube de un video. */
 fun thumbnail(videoId: String): Uri = "https://i.ytimg.com/vi/$videoId/hqdefault.jpg".toUri()
 

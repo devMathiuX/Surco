@@ -83,6 +83,14 @@ class SurcoViewModel(private val app: Application) : AndroidViewModel(app) {
     /** Al terminar la cola sigue con canciones parecidas (ajuste de la PC). */
     var autoplay by mutableStateOf(true)
         private set
+
+    /** Volumen parejo entre canciones (ajuste de la PC, apagado de entrada). */
+    var normalize by mutableStateOf(false)
+        private set
+
+    /** Segundos de transición entre canciones (0 = sin transición). */
+    var crossfade by mutableStateOf(0)
+        private set
     private var searchJob: Job? = null
 
     // ── Cuenta ──
@@ -264,6 +272,9 @@ class SurcoViewModel(private val app: Application) : AndroidViewModel(app) {
 
     private fun loadTheme() {
         autoplay = runCatching { core.setting("autoplay") }.getOrNull() != "0"
+        io.github.devmathiux.surco.playback.Mix.load(core)
+        normalize = io.github.devmathiux.surco.playback.Mix.normalize
+        crossfade = (io.github.devmathiux.surco.playback.Mix.crossfadeMs / 1000).toInt()
         io.github.devmathiux.surco.playback.EqSettings.parse(runCatching { core.setting("equalizer") }.getOrNull())?.let {
             eq = it
             io.github.devmathiux.surco.playback.Eq.set(it)
@@ -303,6 +314,57 @@ class SurcoViewModel(private val app: Application) : AndroidViewModel(app) {
     fun toggleAutoplay() {
         autoplay = !autoplay
         runCatching { core.setSetting("autoplay", if (autoplay) "1" else "0") }
+    }
+
+    fun toggleNormalize() {
+        normalize = !normalize
+        io.github.devmathiux.surco.playback.Mix.normalize = normalize
+        runCatching { core.setSetting("normalize", if (normalize) "1" else "0") }
+    }
+
+    fun changeCrossfade(seconds: Int) {
+        crossfade = seconds
+        io.github.devmathiux.surco.playback.Mix.crossfadeMs = seconds * 1000L
+        runCatching { core.setSetting("crossfade", seconds.toString()) }
+    }
+
+    /** Videos posibles para una canción (los busca si no los tenía). */
+    suspend fun videoOptions(song: Song): Result<io.github.devmathiux.surco.core.Resolved> = try {
+        Result.success(core.videoOptions(song))
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Result.failure(e)
+    }
+
+    /** El usuario eligió otro video: queda guardado y, si está en la cola, suena con ese. */
+    fun chooseVideo(song: Song, video: String, player: PlayerConnection) {
+        viewModelScope.launch {
+            val r = withContext(Dispatchers.IO) { runCatching { core.chooseVideo(song, video) } }
+            r.onSuccess {
+                player.changeVideo(song, video)
+                notice = str(R.string.change_video_done)
+                (screen as? Screen.Playlist)?.let { loadPlaylist(it.id) }
+            }.onFailure { notice = it.message }
+        }
+    }
+
+    /** Ordena la playlist (queda guardada así). */
+    fun sortPlaylist(id: String, order: io.github.devmathiux.surco.core.SortOrder) {
+        viewModelScope.launch {
+            val d = withContext(Dispatchers.IO) { runCatching { core.sortPlaylist(id, order) } }
+            d.onSuccess { openPlaylist = it }.onFailure { notice = it.message }
+        }
+    }
+
+    /** Mueve una canción dentro de la playlist. */
+    fun moveInPlaylist(id: String, from: Int, to: Int) {
+        val current = openPlaylist
+        if (current == null || current.id != id || to !in current.songs.indices) return
+        viewModelScope.launch {
+            val d = withContext(Dispatchers.IO) { runCatching { core.moveInPlaylist(id, from.toUInt(), to.toUInt()) } }
+            d.onSuccess { openPlaylist = it }.onFailure { notice = it.message }
+        }
     }
 
     /** Relee la biblioteca y el inicio (después de importar, sincronizar…). */
@@ -467,6 +529,11 @@ class SurcoViewModel(private val app: Application) : AndroidViewModel(app) {
     }
 
     fun isFavoritesPlaylist(id: String) = id == FAV_ID
+
+    /** Muestra un aviso (texto ya traducido). */
+    fun say(text: String) {
+        notice = text
+    }
 
     fun dismissNotice() {
         notice = null
