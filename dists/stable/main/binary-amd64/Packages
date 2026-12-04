@@ -1,0 +1,60 @@
+Package: surco
+Architecture: amd64
+Version: 1.5.0-1
+Priority: optional
+Section: sound
+Maintainer: mathiux
+Installed-Size: 19294
+Depends: libasound2 (>= 1.1.0), libc6 (>= 2.35), libxkbcommon0
+Suggests: yt-dlp, deno
+Filename: pool/main/s/surco/surco_1.5.0-1_amd64.deb
+Size: 6624860
+MD5sum: bfb8b3e4a6f1df9f664b0f6346cf22e8
+SHA1: 778764961b6c7815a93d4f5aef22744ab3d81e0c
+SHA256: 4b24304b8930874137575b42b3a56c0b26de27db98574bf0ecc862abd1928c2f
+SHA512: df7d91e210cc9839454f66b5d35ec6a960184eed6fc65d5fcf933b92e8dcdaef12535fd87a30f6db50e9fb103b38b005c4f0fc7a167625412ae078d1ddbf5bec
+Homepage: https://github.com/devMathiuX/Surco
+Description: Reproductor de música ultraliviano: playlists de Spotify, audio desde YouTube.
+ Importa playlists de Spotify y reproduce cada canción usando YouTube como
+ fuente de audio (vía yt-dlp). Liviano: menos de 80 MB de RAM.
+
+Package: surco
+Architecture: amd64
+Version: 1.7.0-1
+Priority: optional
+Section: sound
+Maintainer: mathiux
+Installed-Size: 19311
+Depends: libasound2 (>= 1.1.0), libc6 (>= 2.35), libxkbcommon0
+Suggests: yt-dlp, deno
+Filename: pool/main/s/surco/surco_1.7.0-1_amd64.deb
+Size: 6632184
+MD5sum: e884ed78250f3dd47eb79f229d0b1cc8
+SHA1: 2c74a909e458fa353f9ff7db44af8f81573999bb
+SHA256: ccbef48c1e608d570b63ac75268934b4be96f7aa55fa557f44ba46420f79611f
+SHA512: bd1232e0d4f9c036f0c644c59f80453114991025da8040d26203b975f6cad083fa71f13017af0285b448e590bf47deefc551b28f1ee139e981c2d85e43eb244d
+Homepage: https://github.com/devMathiuX/Surco
+Description: Reproductor de música ultraliviano: playlists de Spotify, audio desde YouTube.
+ Importa playlists de Spotify y reproduce cada canción usando YouTube como
+ fuente de audio (vía yt-dlp). Liviano: menos de 80 MB de RAM.
+
+Package: surco
+Architecture: amd64
+Version: 1.9.0-1
+Priority: optional
+Section: sound
+Maintainer: mathiux
+Installed-Size: 19521
+Depends: libasound2 (>= 1.1.0), libc6 (>= 2.35), libxkbcommon0
+Suggests: yt-dlp, deno
+Filename: pool/main/s/surco/surco_1.9.0-1_amd64.deb
+Size: 6694780
+MD5sum: 63d7e67216334643ec4abb2903a99c2d
+SHA1: b60ad05ef46e24dd0a2515a8ebed89591fe3eb55
+SHA256: d8acb7e1c8d9761962c53268a6379618e58acc60014e634c3efe7778482a6c02
+SHA512: 0ceb5ce8b5830dac8d9fc32d7dda8ed9d0fa739a486221f98718d6c6185ce272c2b17b9c1624904e5d74269fc435dadd0d9f5a1a001daf1c18d350f92d42e24b
+Homepage: https://github.com/devMathiuX/Surco
+Description: Reproductor de música ultraliviano: playlists de Spotify, audio desde YouTube.
+ Importa playlists de Spotify y reproduce cada canción usando YouTube como
+ fuente de audio (vía yt-dlp). Liviano: menos de 80 MB de RAM.
+
