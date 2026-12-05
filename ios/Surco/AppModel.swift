@@ -82,6 +82,19 @@ final class AppModel {
 
     var favorites: PlaylistSummary? { playlists.first { $0.id == "favoritos" } }
 
+    /// Todas menos favoritas, en el orden guardado (el que se arrastra).
+    var ordered: [PlaylistSummary] { playlists.filter { $0.id != "favoritos" } }
+
+    /// Mueve playlists arrastrándolas (favoritas queda primera). Se guarda y
+    /// se sincroniza con la cuenta, igual que en la PC.
+    func movePlaylists(from: IndexSet, to: Int) {
+        var rest = ordered
+        rest.move(fromOffsets: from, toOffset: to)
+        let ids = (favorites.map { [$0.id] } ?? []) + rest.map(\.id)
+        try? core?.setPlaylistOrder(ids: ids)
+        reload()
+    }
+
     /// Importa una playlist de Spotify o de YouTube por su link.
     func importPlaylist(_ link: String) async -> PlaylistSummary? {
         guard let core, !link.isEmpty else { return nil }

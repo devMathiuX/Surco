@@ -11,22 +11,39 @@ struct LibraryView: View {
     @State private var naming = false
     @State private var newName = ""
     @State private var removing: PlaylistSummary?
+    /// Ordenando las playlists (arrastrándolas, como la cola).
+    @State private var ordering = false
 
     var body: some View {
         NavigationStack(path: $path) {
             ZStack {
                 Backdrop().ignoresSafeArea()
-                ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 10) {
-                        importCard
-                        tabs
-                        list
+                if ordering {
+                    orderList
+                } else {
+                    ScrollView {
+                        LazyVStack(alignment: .leading, spacing: 10) {
+                            importCard
+                            tabs
+                            list
+                        }
+                        .padding(.bottom, 16)
                     }
-                    .padding(.bottom, 16)
+                    .scrollDismissesKeyboard(.immediately)
+                    .miniPlayerRoom()
                 }
-                .miniPlayerRoom()
             }
             .navigationTitle(tr("nav_library"))
+            .toolbar {
+                if ordering {
+                    Button(tr("sort_done")) { ordering = false }
+                } else if tab == 0, model.ordered.count > 1 {
+                    Button { ordering = true } label: {
+                        Label(tr("sort"), systemImage: "arrow.up.arrow.down")
+                    }
+                    .accessibilityLabel(tr("sort"))
+                }
+            }
             .navigationDestination(for: String.self) { PlaylistView(id: $0) }
             .onChange(of: model.openRequest, initial: true) { _, id in
                 guard let id else { return }
@@ -54,6 +71,8 @@ struct LibraryView: View {
             }
         }
         .task {
+            // Capturas del CI: ordenar playlists.
+            if model.env["SURCO_ORDER"] == "1" { ordering = true }
             if let l = model.env["SURCO_IMPORT"], model.imported.isEmpty {
                 link = l
                 await importLink(open: model.env["SURCO_SCREEN"] == "playlist")
@@ -131,9 +150,9 @@ struct LibraryView: View {
             .buttonStyle(.plain)
             .padding(.horizontal, 20)
             if let fav = model.favorites { playlistRow(fav) }
-            ForEach(model.mine, id: \.id) { playlistRow($0) }
-            // También las importadas: "Playlists" muestra todas.
-            ForEach(model.imported, id: \.id) { playlistRow($0) }
+            // Todas (propias e importadas) en el orden guardado, que se
+            // cambia arrastrándolas (botón de ordenar arriba).
+            ForEach(model.ordered, id: \.id) { playlistRow($0) }
         case 1:
             if model.imported.isEmpty {
                 Text(tr("imported_empty")).foregroundStyle(p.secondary).padding(20)
@@ -169,6 +188,27 @@ struct LibraryView: View {
             }
         }
         .padding(.horizontal, 20)
+    }
+
+    /// Las playlists con la manija para arrastrarlas, igual que la cola.
+    private var orderList: some View {
+        List {
+            ForEach(model.ordered, id: \.id) { playlist in
+                HStack(spacing: 12) {
+                    PlaylistCover(playlist: playlist, size: 44)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(playlist.name).fontWeight(.medium).lineLimit(1).foregroundStyle(p.text)
+                        Text(songsCount(Int(playlist.trackCount))).font(.footnote).foregroundStyle(p.secondary)
+                    }
+                }
+                .listRowBackground(Color.clear)
+            }
+            .onMove { model.movePlaylists(from: $0, to: $1) }
+        }
+        .listStyle(.plain)
+        .scrollContentBackground(.hidden)
+        .environment(\.editMode, .constant(.active))
+        .miniPlayerRoom()
     }
 
     private func importLink(open: Bool) async {

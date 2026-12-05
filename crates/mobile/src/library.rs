@@ -248,6 +248,13 @@ impl Core {
         Ok(self.store()?.rename_playlist(&id, name)?)
     }
 
+    /// Guarda el orden de las playlists (arrastradas en la Biblioteca). Las
+    /// que no están en `ids` quedan donde estaban. Se sincroniza como en la PC.
+    pub fn set_playlist_order(&self, ids: Vec<String>) -> Result<()> {
+        let ids: Vec<&str> = ids.iter().map(String::as_str).collect();
+        Ok(self.store()?.set_playlist_order(&ids)?)
+    }
+
     /// Las playlists donde se puede agregar a mano (propias y favoritas).
     pub fn own_playlists(&self) -> Result<Vec<PlaylistSummary>> {
         Ok(self
@@ -285,6 +292,26 @@ mod tests {
             now_ms()
         ));
         Core::new(dir.to_string_lossy().into_owned()).unwrap()
+    }
+
+    #[test]
+    fn playlist_order_is_saved() {
+        let core = core();
+        // Los ids salen de la hora en ms: una pausa para que no se repitan.
+        let create = |name: &str| {
+            std::thread::sleep(std::time::Duration::from_millis(3));
+            core.create_playlist(name.into()).unwrap().id
+        };
+        let (a, b, c) = (create("A"), create("B"), create("C"));
+        core.set_playlist_order(vec![c.clone(), a.clone(), b.clone()])
+            .unwrap();
+        let ids: Vec<String> = core
+            .playlists()
+            .unwrap()
+            .into_iter()
+            .map(|p| p.id)
+            .collect();
+        assert_eq!(ids, vec![c, a, b]);
     }
 
     #[test]
