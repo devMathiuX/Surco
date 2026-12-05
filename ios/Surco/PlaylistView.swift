@@ -17,28 +17,32 @@ struct PlaylistView: View {
     /// Recomendadas al final (parecidas a canciones de la playlist).
     @State private var recs: [Video] = []
     @State private var recsState = RecsState.idle
-    /// Moviendo canciones a mano (flechas para subir y bajar).
+    /// Moviendo canciones a mano (arrastrando, como en la cola).
     @State private var reordering = false
+    /// Ids fijos de las filas mientras se arrastra (las canciones pueden
+    /// repetirse, y con ids por posición la lista salta al soltar).
+    @State private var rowIds: [UUID] = []
 
     enum RecsState { case idle, loading, ready, failed }
 
     var body: some View {
         ZStack {
             Backdrop().ignoresSafeArea()
-            if let detail {
+            if let detail, reordering {
+                reorderList(detail)
+            } else if let detail {
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 4) {
                         header(detail)
-                        if reordering {
-                            reorderRows(detail)
-                        } else {
-                            songRows(detail)
-                        }
+                        songRows(detail)
                     }
                     .padding(.bottom, 16)
                 }
                 // Capturas del CI: abrir la playlist abajo, en las recomendadas.
                 .defaultScrollAnchor(model.env["SURCO_SCROLL"] == "bottom" ? .bottom : .top)
+                .scrollDismissesKeyboard(.immediately)
+                .simultaneousGesture(TapGesture().onEnded { hideKeyboard() })
+                .miniPlayerRoom()
             } else {
                 ProgressView()
             }
@@ -67,7 +71,14 @@ struct PlaylistView: View {
                 dismiss()
             }
         }
-        .task(id: model.libraryVersion) { load() }
+        .task(id: model.libraryVersion) {
+            load()
+            // Capturas del CI: entrar directo a mover canciones.
+            if model.env["SURCO_REORDER"] == "1", !reordering, let d = detail {
+                rowIds = d.songs.map { _ in UUID() }
+                reordering = true
+            }
+        }
         .task { await resolveMissing() }
         // Las recomendadas, apenas se conoce el video de alguna canción.
         .task(id: detail?.videos.contains { $0 != nil } ?? false) {
@@ -86,6 +97,7 @@ struct PlaylistView: View {
                     }
                     Button(tr("sort_manual"), systemImage: "arrow.up.arrow.down") {
                         query = ""
+                        rowIds = (detail?.songs ?? []).map { _ in UUID() }
                         reordering = true
                     }
                 } label: {
@@ -111,33 +123,33 @@ struct PlaylistView: View {
         }
     }
 
-    /// Las canciones con flechas para subir y bajar cada una.
-    @ViewBuilder
-    private func reorderRows(_ detail: PlaylistDetail) -> some View {
-        ForEach(Array(detail.songs.enumerated()), id: \.offset) { i, song in
-            HStack(spacing: 8) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(song.title).lineLimit(1).foregroundStyle(p.text)
-                    Text(song.artists.joined(separator: ", ")).font(.caption).lineLimit(1)
-                        .foregroundStyle(p.secondary)
+    /// Las canciones con la manija para arrastrarlas, igual que la cola.
+    private func reorderList(_ detail: PlaylistDetail) -> some View {
+        List {
+            ForEach(Array(zip(rowIds, detail.songs.indices)), id: \.0) { _, i in
+                let song = detail.songs[i]
+                HStack(spacing: 12) {
+                    Cover(video: detail.videos[safe: i] ?? nil, size: 42)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(song.title).lineLimit(1).foregroundStyle(p.text)
+                        Text(song.artists.joined(separator: ", ")).font(.caption).lineLimit(1)
+                            .foregroundStyle(p.secondary)
+                    }
                 }
-                Spacer(minLength: 0)
-                Button { move(i, to: i - 1) } label: {
-                    Image(systemName: "chevron.up").frame(width: 40, height: 40)
-                }
-                .disabled(i == 0)
-                .accessibilityLabel(tr("move_up"))
-                Button { move(i, to: i + 1) } label: {
-                    Image(systemName: "chevron.down").frame(width: 40, height: 40)
-                }
-                .disabled(i == detail.songs.count - 1)
-                .accessibilityLabel(tr("move_down"))
+                .listRowBackground(Color.clear)
             }
-            .buttonStyle(.plain)
-            .foregroundStyle(p.accent)
-            .padding(.horizontal, 20)
-            .padding(.vertical, 2)
+            .onMove { from, to in
+                guard let i = from.first else { return }
+                // `to` cuenta la fila antes de sacarla; el núcleo, después.
+                let dest = to > i ? to - 1 : to
+                rowIds.move(fromOffsets: from, toOffset: to)
+                if let d = model.move(in: id, from: i, to: dest) { self.detail = d }
+            }
         }
+        .listStyle(.plain)
+        .scrollContentBackground(.hidden)
+        .environment(\.editMode, .constant(.active))
+        .miniPlayerRoom()
     }
 
     private func sortLabel(_ order: SortOrder) -> String {
@@ -147,12 +159,6 @@ struct PlaylistView: View {
         case .album: tr("sort_album")
         case .duration: tr("sort_duration")
         case .reverse: tr("sort_reverse")
-        }
-    }
-
-    private func move(_ from: Int, to: Int) {
-        if let d = model.move(in: id, from: from, to: to) {
-            withAnimation(.easeInOut(duration: 0.15)) { detail = d }
         }
     }
 

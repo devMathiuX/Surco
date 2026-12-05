@@ -24,6 +24,13 @@ struct SearchView: View {
                 Backdrop().ignoresSafeArea()
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 6) {
+                        // Las sugerencias van en la lista (no en el menú del
+                        // buscador, que tapaba todo y no dejaba bajar el teclado).
+                        if results.isEmpty && artists.isEmpty && !suggestions.isEmpty {
+                            ForEach(suggestions, id: \.self) { s in
+                                suggestionRow(s)
+                            }
+                        }
                         if !results.isEmpty || !artists.isEmpty {
                             filters
                         }
@@ -49,10 +56,14 @@ struct SearchView: View {
                     }
                     .padding(.bottom, 16)
                 }
+                .miniPlayerRoom()
+                // Tocar cualquier parte o deslizar baja el teclado.
+                .scrollDismissesKeyboard(.immediately)
+                .simultaneousGesture(TapGesture().onEnded { hideKeyboard() })
                 .overlay {
                     if searching {
                         ProgressView()
-                    } else if results.isEmpty && artists.isEmpty && error == nil {
+                    } else if results.isEmpty && artists.isEmpty && error == nil && suggestions.isEmpty {
                         ContentUnavailableView(tr("nav_search"), systemImage: "music.magnifyingglass",
                                                description: Text(tr("search_hint")))
                     }
@@ -60,14 +71,7 @@ struct SearchView: View {
             }
             .navigationTitle(tr("nav_search"))
             .searchable(text: $query, prompt: tr("search_hint"))
-            .searchSuggestions {
-                // Las sugerencias tapan los resultados: solo mientras no hay.
-                if results.isEmpty && artists.isEmpty {
-                    ForEach(suggestions, id: \.self) { s in
-                        Label(s, systemImage: "magnifyingglass").searchCompletion(s)
-                    }
-                }
-            }
+            .onSubmit(of: .search) { hideKeyboard() }
             .task(id: query) { await live() }
         }
         .task {
@@ -75,6 +79,24 @@ struct SearchView: View {
                 query = q
             }
         }
+    }
+
+    private func suggestionRow(_ text: String) -> some View {
+        Button {
+            query = text
+            hideKeyboard()
+        } label: {
+            HStack(spacing: 12) {
+                Image(systemName: "magnifyingglass").foregroundStyle(p.secondary)
+                Text(text).lineLimit(1).foregroundStyle(p.text)
+                Spacer(minLength: 0)
+                Image(systemName: "arrow.up.left").font(.footnote).foregroundStyle(p.secondary)
+            }
+            .padding(.horizontal, 20)
+            .padding(.vertical, 10)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
     }
 
     private var filters: some View {

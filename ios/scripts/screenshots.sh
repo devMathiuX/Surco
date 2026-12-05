@@ -37,6 +37,9 @@ shot() {
 WAIT=25 shot 01-playlist SIMCTL_CHILD_SURCO_SCREEN=playlist \
   SIMCTL_CHILD_SURCO_IMPORT="https://open.spotify.com/playlist/37i9dQZF1DXcBWIGoYBM5M"
 WAIT=30 shot 01b-recomendadas SIMCTL_CHILD_SURCO_SCREEN=playlist SIMCTL_CHILD_SURCO_SCROLL=bottom
+WAIT=25 shot 01c-final-con-reproductor SIMCTL_CHILD_SURCO_SCREEN=playlist SIMCTL_CHILD_SURCO_SCROLL=bottom \
+  SIMCTL_CHILD_SURCO_PLAY="cerati"
+WAIT=8 shot 01d-mover-canciones SIMCTL_CHILD_SURCO_SCREEN=playlist SIMCTL_CHILD_SURCO_REORDER=1
 WAIT=6 shot 02-biblioteca SIMCTL_CHILD_SURCO_SCREEN=library
 WAIT=14 shot 03-busqueda SIMCTL_CHILD_SURCO_SCREEN=search SIMCTL_CHILD_SURCO_QUERY="soda stereo"
 WAIT=20 shot 04-reproductor SIMCTL_CHILD_SURCO_SCREEN=player SIMCTL_CHILD_SURCO_QUERY="cerati"

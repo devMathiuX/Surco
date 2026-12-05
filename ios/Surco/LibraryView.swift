@@ -24,6 +24,7 @@ struct LibraryView: View {
                     }
                     .padding(.bottom, 16)
                 }
+                .miniPlayerRoom()
             }
             .navigationTitle(tr("nav_library"))
             .navigationDestination(for: String.self) { PlaylistView(id: $0) }

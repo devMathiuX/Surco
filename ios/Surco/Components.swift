@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 /// Portada cuadrada de un video (la miniatura de YouTube recortada).
 struct Cover: View {
@@ -279,5 +280,29 @@ func formatTime(_ seconds: Double) -> String {
 extension Array {
     subscript(safe index: Int) -> Element? {
         indices.contains(index) ? self[index] : nil
+    }
+}
+
+/// Baja el teclado, esté donde esté el cursor.
+@MainActor
+func hideKeyboard() {
+    UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+}
+
+/// Lo que ocupa el reproductor chico sobre las pestañas (con su margen).
+let miniPlayerHeight: CGFloat = 72
+
+extension View {
+    /// Espacio al final de una lista para que el reproductor chico no tape lo
+    /// último. Va en cada pantalla (también en las que se abren adentro de
+    /// otra), porque el reproductor flota encima de todas.
+    func miniPlayerRoom() -> some View { modifier(MiniPlayerRoom()) }
+}
+
+private struct MiniPlayerRoom: ViewModifier {
+    @Environment(AppModel.self) private var model
+
+    func body(content: Content) -> some View {
+        content.safeAreaPadding(.bottom, model.player?.current == nil ? 0 : miniPlayerHeight)
     }
 }
