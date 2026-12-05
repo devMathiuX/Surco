@@ -20,6 +20,7 @@ struct HomeView: View {
                     }
                     .padding(.bottom, 16)
                 }
+                .miniPlayerRoom()
             }
             .navigationDestination(for: String.self) { PlaylistView(id: $0) }
             .sheet(isPresented: $settings) {

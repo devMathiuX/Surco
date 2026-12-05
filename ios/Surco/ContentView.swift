@@ -1,6 +1,9 @@
 import SwiftUI
 
 /// Pestañas (Inicio, Buscar, Biblioteca) con el reproductor chico abajo.
+/// El reproductor flota encima; cada lista deja su lugar con
+/// `miniPlayerRoom()` (un `safeAreaInset` acá afuera no llegaba a las
+/// pantallas que se abren adentro, como una playlist, y las tapaba).
 struct ContentView: View {
     @Environment(AppModel.self) private var model
     @State private var tab = 0
@@ -14,15 +17,15 @@ struct ContentView: View {
             } else if let player = model.player {
                 TabView(selection: $tab) {
                     HomeView(openSearch: { tab = 1 })
-                        .safeAreaInset(edge: .bottom) { MiniPlayer(player: player, open: $showPlayer) }
+                        .overlay(alignment: .bottom) { MiniPlayer(player: player, open: $showPlayer) }
                         .tabItem { Label(tr("nav_home"), systemImage: "house.fill") }
                         .tag(0)
                     SearchView()
-                        .safeAreaInset(edge: .bottom) { MiniPlayer(player: player, open: $showPlayer) }
+                        .overlay(alignment: .bottom) { MiniPlayer(player: player, open: $showPlayer) }
                         .tabItem { Label(tr("nav_search"), systemImage: "magnifyingglass") }
                         .tag(1)
                     LibraryView()
-                        .safeAreaInset(edge: .bottom) { MiniPlayer(player: player, open: $showPlayer) }
+                        .overlay(alignment: .bottom) { MiniPlayer(player: player, open: $showPlayer) }
                         .tabItem { Label(tr("nav_library"), systemImage: "square.stack.fill") }
                         .tag(2)
                 }
@@ -45,8 +48,9 @@ struct ContentView: View {
                     Task { await model.openLink(url) }
                 }
                 .task {
-                    // Capturas del CI: poner a sonar el primer resultado.
-                    if model.env["SURCO_SCREEN"] == "player", let q = model.env["SURCO_QUERY"],
+                    // Capturas del CI: poner a sonar el primer resultado
+                    // (SURCO_PLAY: con el reproductor chico sobre otra pantalla).
+                    if let q = model.env["SURCO_PLAY"] ?? (model.env["SURCO_SCREEN"] == "player" ? model.env["SURCO_QUERY"] : nil),
                        let first = try? await model.core?.searchVideos(query: q, limit: 5).first {
                         player.play(video: first)
                     }
