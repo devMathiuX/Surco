@@ -95,7 +95,7 @@ struct LibraryView: View {
                     .onSubmit { Task { await importLink(open: true) } }
                     .padding(.horizontal, 12)
                     .padding(.vertical, 10)
-                    .background(p.raised, in: RoundedRectangle(cornerRadius: p.radius == 0 ? 0 : 10))
+                    .surface(p.raised, in: RoundedRectangle(cornerRadius: p.radius == 0 ? 0 : 10))
                 Button(tr("paste")) {
                     if let s = UIPasteboard.general.string { link = s }
                 }
@@ -112,7 +112,7 @@ struct LibraryView: View {
             }
         }
         .padding(16)
-        .background(p.card, in: RoundedRectangle(cornerRadius: p.corner, style: .continuous))
+        .surface(p.card, in: RoundedRectangle(cornerRadius: p.corner, style: .continuous))
         .overlay {
             RoundedRectangle(cornerRadius: p.corner, style: .continuous)
                 .stroke(p.border, lineWidth: p.id == "brutal" ? 2 : 0.5)
@@ -142,7 +142,7 @@ struct LibraryView: View {
                         .font(.title2)
                         .foregroundStyle(p.accent)
                         .frame(width: 56, height: 56)
-                        .background(p.raised, in: RoundedRectangle(cornerRadius: p.radius == 0 ? 0 : 10))
+                        .surface(p.raised, in: RoundedRectangle(cornerRadius: p.radius == 0 ? 0 : 10))
                     Text(tr("new_playlist")).fontWeight(.medium).foregroundStyle(p.text)
                     Spacer()
                 }

@@ -58,7 +58,7 @@ struct HomeView: View {
             .foregroundStyle(p.secondary)
             .padding(.horizontal, 18)
             .padding(.vertical, 15)
-            .background(p.card, in: RoundedRectangle(cornerRadius: p.radius == 0 ? 0 : 28, style: .continuous))
+            .surface(p.card, in: RoundedRectangle(cornerRadius: p.radius == 0 ? 0 : 28, style: .continuous))
             .overlay {
                 RoundedRectangle(cornerRadius: p.radius == 0 ? 0 : 28, style: .continuous)
                     .stroke(p.border, lineWidth: p.id == "brutal" ? 2 : 0.5)

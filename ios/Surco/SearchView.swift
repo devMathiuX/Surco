@@ -108,7 +108,7 @@ struct SearchView: View {
                         .padding(.horizontal, 14)
                         .padding(.vertical, 7)
                         .foregroundStyle(filter == i ? p.onAccent : p.text)
-                        .background(filter == i ? p.accent : p.raised,
+                        .surface(filter == i ? p.accent : p.raised,
                                     in: RoundedRectangle(cornerRadius: p.radius == 0 ? 0 : 16, style: .continuous))
                 }
                 .buttonStyle(.plain)
@@ -135,7 +135,7 @@ struct SearchView: View {
                 Spacer(minLength: 0)
             }
             .padding(14)
-            .background(p.card, in: RoundedRectangle(cornerRadius: p.corner, style: .continuous))
+            .surface(p.card, in: RoundedRectangle(cornerRadius: p.corner, style: .continuous))
         }
         .buttonStyle(.plain)
         .padding(.horizontal, 20)
@@ -167,7 +167,7 @@ struct SearchView: View {
                 Image(systemName: "person.fill")
                     .foregroundStyle(p.secondary)
                     .frame(width: 48, height: 48)
-                    .background(p.raised, in: Circle())
+                    .surface(p.raised, in: Circle())
                 VStack(alignment: .leading, spacing: 2) {
                     Text(artist.name).fontWeight(.medium).foregroundStyle(p.text)
                     Text(artist.followers.map { trf("subscribers", compact($0)) } ?? tr("artist"))

@@ -34,7 +34,7 @@ struct EqualizerView: View {
                                         .padding(.horizontal, 14)
                                         .padding(.vertical, 7)
                                         .foregroundStyle(selected == preset.key ? p.onAccent : p.text)
-                                        .background(selected == preset.key ? p.accent : p.raised,
+                                        .surface(selected == preset.key ? p.accent : p.raised,
                                                     in: RoundedRectangle(cornerRadius: p.radius == 0 ? 0 : 16))
                                 }
                                 .buttonStyle(.plain)
@@ -63,7 +63,7 @@ struct EqualizerView: View {
                         }
                     }
                     .padding(.vertical, 12)
-                    .background(p.card, in: RoundedRectangle(cornerRadius: p.corner, style: .continuous))
+                    .surface(p.card, in: RoundedRectangle(cornerRadius: p.corner, style: .continuous))
                     .opacity(eq.enabled ? 1 : 0.5)
                 }
                 .padding(20)

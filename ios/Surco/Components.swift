@@ -124,7 +124,7 @@ struct SongRow<MenuContent: View>: View {
         .padding(.vertical, boxed ? 8 : 2)
         .background {
             if boxed {
-                RoundedRectangle(cornerRadius: p.corner, style: .continuous).fill(p.card)
+                Color.clear.surface(p.card, in: RoundedRectangle(cornerRadius: p.corner, style: .continuous))
             }
         }
     }
