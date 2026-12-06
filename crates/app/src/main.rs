@@ -79,12 +79,14 @@ fn main() -> anyhow::Result<()> {
     // leer así mientras hay un único hilo.
     greeting::init();
     gpu::choose_backend();
-    // Abierto desde un link de playlist: si Surco ya estaba abierto, el link
-    // va a esa ventana y esta instancia termina acá.
-    if let Some(code) = share::code_from_args() {
-        if share::forward(&code) {
-            return Ok(());
-        }
+    // Un solo Surco: si ya estaba abierto (aunque esté en la bandeja), esa
+    // ventana pasa al frente, recibe el link de playlist si vino uno, y esta
+    // instancia termina acá.
+    let code = share::code_from_args();
+    if share::forward(code.as_deref()) {
+        return Ok(());
+    }
+    if let Some(code) = code {
         let _ = START_LINK.set(code);
     }
     // El guard vacía el log en disco al salir.
@@ -447,6 +449,8 @@ enum Message {
     PlaylistShared(share::SharedResult),
     /// Abrir una playlist compartida (código del link).
     OpenShared(String),
+    /// Se abrió Surco otra vez: la ventana que ya estaba pasa al frente.
+    ShowWindow,
     SharedOpened(share::OpenedResult),
     FocusImport,
     PlayTrack(usize, usize),
@@ -873,15 +877,9 @@ impl Surco {
             Message::OpenShared(code) => {
                 // Llegó de un link: la ventana pasa al frente (aunque estuviera
                 // en la bandeja).
-                let front = match self.hidden.take() {
-                    Some(id) => Task::batch([
-                        window::set_mode(id, window::Mode::Windowed),
-                        window::gain_focus(id),
-                    ]),
-                    None => window::oldest().and_then(window::gain_focus),
-                };
-                return Task::batch([front, self.open_shared(code)]);
+                return Task::batch([self.bring_to_front(), self.open_shared(code)]);
             }
+            Message::ShowWindow => return self.bring_to_front(),
             Message::SharedOpened(r) => return self.on_shared_opened(r),
             Message::SelectPlaylist(None) => return self.go_home(),
             Message::SelectPlaylist(Some(i)) => {
@@ -1025,14 +1023,7 @@ impl Surco {
                 self.hidden = Some(id);
                 return window::set_mode(id, window::Mode::Hidden);
             }
-            Message::Tray(tray::TrayMsg::Show) => {
-                if let Some(id) = self.hidden.take() {
-                    return Task::batch([
-                        window::set_mode(id, window::Mode::Windowed),
-                        window::gain_focus(id),
-                    ]);
-                }
-            }
+            Message::Tray(tray::TrayMsg::Show) => return self.bring_to_front(),
             Message::Tray(tray::TrayMsg::TogglePause) => return self.toggle_pause(),
             Message::Tray(tray::TrayMsg::Quit) => return iced::exit(),
             Message::GoHome => return self.go_home(),
@@ -1308,6 +1299,22 @@ impl Surco {
         let position = self.status.position;
         if let Some(media) = &mut self.media {
             media.update(now.as_ref(), playing, position);
+        }
+    }
+
+    /// Muestra la ventana (si estaba en la bandeja o minimizada) y le da el
+    /// foco.
+    fn bring_to_front(&mut self) -> Task<Message> {
+        let show = |id| {
+            Task::batch([
+                window::set_mode(id, window::Mode::Windowed),
+                window::minimize(id, false),
+                window::gain_focus(id),
+            ])
+        };
+        match self.hidden.take() {
+            Some(id) => show(id),
+            None => window::oldest().and_then(show),
         }
     }
 
