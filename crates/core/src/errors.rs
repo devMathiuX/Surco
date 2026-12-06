@@ -17,6 +17,8 @@ pub enum ErrorKind {
     Blocked,
     /// El servidor contestó con un error suyo (5xx).
     Server,
+    /// YouTube da el video solo a una cuenta mayor de edad.
+    AgeRestricted,
     /// Otra cosa.
     Other,
 }
@@ -77,6 +79,16 @@ pub fn classify(text: &str) -> ErrorKind {
         "urlopen error",
     ]) {
         return ErrorKind::Offline;
+    }
+    if has(&[
+        "restricción de edad",
+        "confirm your age",
+        "age-restricted",
+        "inappropriate for some users",
+        "age_verification_required",
+        "age_check_required",
+    ]) {
+        return ErrorKind::AgeRestricted;
     }
     if has(&[
         "403",
@@ -159,6 +171,14 @@ mod tests {
         assert_eq!(
             classify("YouTube contestó 503 Service Unavailable"),
             ErrorKind::Server
+        );
+        assert_eq!(
+            classify("ERROR: [youtube] x: Sign in to confirm your age"),
+            ErrorKind::AgeRestricted
+        );
+        assert_eq!(
+            classify("Este video tiene restricción de edad"),
+            ErrorKind::AgeRestricted
         );
         assert_eq!(classify("Este link no existe"), ErrorKind::Other);
     }

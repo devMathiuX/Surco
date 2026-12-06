@@ -53,6 +53,10 @@ fn kind_text(raw: &str) -> Option<String> {
             "El servicio no responde. Probá en un rato.",
             "The service isn't responding. Try again later."
         ),
+        ErrorKind::AgeRestricted => tr!(
+            "Este video tiene restricción de edad. Conectá una cuenta de Google mayor de edad en Ajustes > Cuenta.",
+            "This video is age-restricted. Connect an adult Google account in Settings > Account."
+        ),
         ErrorKind::Other => return None,
     };
     Some(t.into())

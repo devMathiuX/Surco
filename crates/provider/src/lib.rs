@@ -7,6 +7,7 @@ mod audio_cache;
 mod deno;
 mod http_stream;
 pub mod innertube;
+pub mod login;
 pub mod update;
 mod video_track;
 mod ytdlp;
@@ -33,6 +34,7 @@ pub fn stream_client() -> HttpClient {
 
 pub use deno::{download_deno, refresh_deno, set_tools_dir, DENO_BINARY};
 pub use http_stream::{download_all, download_all_with, HttpStream, StreamProgress};
+pub use login::{Login, BROWSERS};
 pub use reqwest::Client as HttpClient;
 pub use video_track::{clean_channel, split_title, track_from, youtube_playlist_id};
 pub use ytdlp::{js_runtime, Listing, SearchResult, StreamInfo, YtDlp, AUDIO_FORMAT, BINARY_NAME};
@@ -52,6 +54,10 @@ pub enum Error {
     /// YouTube pidió verificar que no somos un bot (IP marcada, VPN, datacenter).
     #[error("YouTube bloqueó la consulta desde esta red (pide verificar que no sos un bot)")]
     BotCheck(String),
+    /// YouTube da el video solo a una cuenta mayor de edad. El detalle (la
+    /// razón de YouTube) va al log, no al aviso.
+    #[error("Este video tiene restricción de edad")]
+    AgeRestricted(String),
     #[error("tiempo de espera agotado ({0:?})")]
     Timeout(Duration),
     #[error("respuesta inesperada: {0}")]
@@ -77,6 +83,10 @@ pub const STREAM_URL_TTL: Duration = Duration::from_secs(5 * 60 * 60);
 /// bastante menos; si falla o YouTube rechaza esa URL, se usa el normal.
 pub const FAST_CLIENT: &str = "visionos";
 
+/// Tiempo máximo para pedir el audio con la sesión de YouTube (los clientes
+/// con cuenta resuelven el desafío de JavaScript: tardan más).
+const LOGGED_TIMEOUT: Duration = Duration::from_secs(60);
+
 /// Tiempo máximo del intento rápido antes de pasar al normal.
 const FAST_TIMEOUT: Duration = Duration::from_secs(15);
 
@@ -95,6 +105,22 @@ enum Source {
 fn direct_client() -> &'static HttpClient {
     static CLIENT: std::sync::OnceLock<HttpClient> = std::sync::OnceLock::new();
     CLIENT.get_or_init(stream_client)
+}
+
+/// Qué hacer con las cookies renovadas de la sesión de YouTube (la app las
+/// guarda cifradas).
+pub struct JarSaver(Box<dyn Fn(&str) + Send + Sync>);
+
+impl JarSaver {
+    pub fn new(f: impl Fn(&str) + Send + Sync + 'static) -> Self {
+        Self(Box::new(f))
+    }
+}
+
+impl std::fmt::Debug for JarSaver {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("JarSaver")
+    }
 }
 
 /// Punto de entrada: yt-dlp + caché en memoria de URLs de stream.
@@ -119,6 +145,15 @@ pub struct Provider {
     rejected: Mutex<HashMap<String, Source>>,
     /// Volumen de cada video respecto de la referencia de YouTube (dB).
     loudness: Mutex<HashMap<String, f32>>,
+    /// Sesión de YouTube para los videos con restricción de edad (ver
+    /// [`login`]).
+    login: Mutex<Option<Login>>,
+    /// Carpeta privada para el archivo temporal de cookies.
+    login_dir: Option<PathBuf>,
+    /// Dónde guardar las cookies cuando YouTube las renueva.
+    jar_saver: Option<JarSaver>,
+    /// Videos que YouTube solo da con una cuenta mayor de edad.
+    age_gated: Mutex<HashSet<String>>,
 }
 
 impl Provider {
@@ -135,7 +170,102 @@ impl Provider {
             direct_failures: AtomicU32::new(0),
             rejected: Mutex::new(HashMap::new()),
             loudness: Mutex::new(HashMap::new()),
+            login: Mutex::new(None),
+            login_dir: None,
+            jar_saver: None,
+            age_gated: Mutex::new(HashSet::new()),
         }
+    }
+
+    /// Carpeta privada para las cookies temporales y qué hacer cuando
+    /// YouTube las renueva (ver [`login`]).
+    pub fn with_login_store(mut self, dir: PathBuf, saver: JarSaver) -> Self {
+        self.login_dir = Some(dir);
+        self.jar_saver = Some(saver);
+        self
+    }
+
+    /// Pone (o saca, con `None`) la sesión de YouTube.
+    pub fn set_login(&self, login: Option<Login>) {
+        tracing::info!(conectada = login.is_some(), "sesión de YouTube");
+        if let Ok(mut l) = self.login.lock() {
+            *l = login;
+        }
+    }
+
+    /// ¿Hay una sesión de YouTube puesta?
+    pub fn has_login(&self) -> bool {
+        self.login.lock().is_ok_and(|l| l.is_some())
+    }
+
+    fn current_login(&self) -> Option<Login> {
+        self.login.lock().ok()?.clone()
+    }
+
+    fn login_dir(&self) -> PathBuf {
+        self.login_dir
+            .clone()
+            .unwrap_or_else(|| std::env::temp_dir().join("surco-sesion"))
+    }
+
+    fn is_age_gated(&self, video: &str) -> bool {
+        self.age_gated.lock().is_ok_and(|s| s.contains(video))
+    }
+
+    fn mark_age_gated(&self, video: &str, reason: &str) {
+        tracing::info!(video, reason, "video con restricción de edad");
+        if let Ok(mut s) = self.age_gated.lock() {
+            s.insert(video.to_owned());
+        }
+    }
+
+    /// Guarda las cookies renovadas por YouTube (solo con [`Login::Jar`]).
+    fn keep_jar(&self, used: &Login, fresh: Option<String>) {
+        let (Login::Jar(old), Some(fresh)) = (used, fresh) else {
+            return;
+        };
+        if fresh == *old || !login::is_logged_in(&fresh) {
+            return;
+        }
+        if let Ok(mut l) = self.login.lock() {
+            // Si mientras tanto se cerró o cambió la sesión, no se pisa.
+            if l.as_ref() != Some(used) {
+                return;
+            }
+            *l = Some(Login::Jar(fresh.clone()));
+        }
+        if let Some(saver) = &self.jar_saver {
+            (saver.0)(&fresh);
+        }
+    }
+
+    /// Corre `f` con los argumentos de yt-dlp para la sesión de YouTube.
+    async fn with_login<T, F, Fut>(&self, f: F) -> Result<T>
+    where
+        F: FnOnce(Vec<String>) -> Fut,
+        Fut: std::future::Future<Output = Result<T>>,
+    {
+        let Some(login) = self.current_login() else {
+            return Err(Error::AgeRestricted("sin sesión de YouTube".into()));
+        };
+        let prepared = login::prepare(&login, &self.login_dir())?;
+        let out = f(prepared.args.clone()).await;
+        self.keep_jar(&login, prepared.finish());
+        out
+    }
+
+    /// URL del audio de un video con restricción de edad, con la sesión.
+    async fn stream_info_logged(&self, video: &str) -> Result<StreamInfo> {
+        let info = self
+            .with_login(|args| async move {
+                self.ytdlp
+                    .stream_info_extra(video, None, &args, LOGGED_TIMEOUT)
+                    .await
+            })
+            .await?;
+        tracing::info!(video, "URL del audio con la sesión de YouTube");
+        self.remember(video, &info, Source::Normal);
+        Ok(info)
     }
 
     /// Pide primero la URL del audio directo a YouTube (sin arrancar
@@ -201,7 +331,16 @@ impl Provider {
             .as_ref()
             .ok_or_else(|| Error::Parse("no hay caché de audio".into()))?;
         tracing::info!(video, "YouTube rechazó la URL; la baja yt-dlp");
-        let tmp = self.ytdlp.download_audio(video, cache.dir()).await?;
+        let tmp = if self.is_age_gated(video) {
+            self.with_login(|args| async move {
+                self.ytdlp
+                    .download_audio_extra(video, cache.dir(), &args)
+                    .await
+            })
+            .await?
+        } else {
+            self.ytdlp.download_audio(video, cache.dir()).await?
+        };
         let data = tokio::fs::read(&tmp).await;
         let _ = tokio::fs::remove_file(&tmp).await;
         let path = cache.put(video, &data?)?;
@@ -221,6 +360,10 @@ impl Provider {
                 tracing::debug!(video, "URL de stream desde caché");
                 return Ok(info);
             }
+        }
+        // YouTube solo lo da a una cuenta mayor de edad: directo con la sesión.
+        if self.is_age_gated(video) {
+            return self.stream_info_logged(video).await;
         }
         // Después de un rechazo (`refresh`) no se repite lo que falló: si
         // YouTube rechazó la URL directa se prueba el cliente rápido de
@@ -242,6 +385,11 @@ impl Provider {
                     self.remember(video, &info, Source::Direct);
                     return Ok(info);
                 }
+                // No es un fallo del pedido directo: sin cuenta no lo da nadie.
+                Err(Error::AgeRestricted(reason)) => {
+                    self.mark_age_gated(video, &reason);
+                    return self.stream_info_logged(video).await;
+                }
                 Err(e) => {
                     tracing::warn!(video, error = %e, "falló el pedido directo del audio; se usa yt-dlp");
                     self.direct_failed();
@@ -261,6 +409,10 @@ impl Provider {
                 }
                 // Sin yt-dlp no tiene sentido reintentar.
                 Err(e @ Error::Spawn { .. }) => return Err(e),
+                Err(Error::AgeRestricted(reason)) => {
+                    self.mark_age_gated(video, &reason);
+                    return self.stream_info_logged(video).await;
+                }
                 Ok(info) => {
                     tracing::warn!(video, ext = %info.ext, "el cliente rápido dio un formato no soportado");
                     self.fast_failed();
@@ -271,7 +423,13 @@ impl Provider {
                 }
             }
         }
-        let info = self.ytdlp.stream_info(video).await?;
+        let info = match self.ytdlp.stream_info(video).await {
+            Err(Error::AgeRestricted(reason)) => {
+                self.mark_age_gated(video, &reason);
+                return self.stream_info_logged(video).await;
+            }
+            other => other?,
+        };
         tracing::info!(video, "URL del audio con yt-dlp (cliente normal)");
         self.remember(video, &info, Source::Normal);
         Ok(info)
@@ -518,6 +676,51 @@ mod tests {
         let fast = calls.lines().filter(|l| *l == "fast").count();
         let normal = calls.lines().filter(|l| *l == "normal").count();
         assert_eq!((fast, normal), (FAST_MAX_FAILURES as usize, 5));
+    }
+
+    /// yt-dlp falso: sin cookies contesta lo de la edad; con cookies anda.
+    #[cfg(unix)]
+    fn age_gated_ytdlp(name: &str) -> (std::path::PathBuf, std::path::PathBuf) {
+        let dir = std::env::temp_dir().join(format!("surco-age-{name}-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let log = dir.join("calls");
+        let _ = std::fs::remove_file(&log);
+        let script = dir.join("yt-dlp");
+        let body = format!(
+            "#!/bin/sh\ncase \"$*\" in\n*--cookies-from-browser*) echo logged >> '{l}'; printf 'm4a\\n1\\nt\\n{{}}\\nhttps://example.com/ok\\n';;\n*) echo anon >> '{l}'; echo 'ERROR: [youtube] x: Sign in to confirm your age. This video may be inappropriate for some users.' >&2; exit 1;;\nesac\n",
+            l = log.display()
+        );
+        let ok = std::process::Command::new("sh")
+            .args([
+                "-c",
+                "printf '%s' \"$1\" > \"$2\" && chmod 755 \"$2\"",
+                "sh",
+            ])
+            .arg(&body)
+            .arg(&script)
+            .status()
+            .unwrap()
+            .success();
+        assert!(ok);
+        (script, log)
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn age_gated_video_needs_the_login_and_then_goes_straight_to_it() {
+        let (script, log) = age_gated_ytdlp("login");
+        let p = Provider::new(YtDlp::new(&script));
+        let err = p.stream_info("aqz-KE-bpKQ", false).await.unwrap_err();
+        assert!(matches!(err, Error::AgeRestricted(_)), "{err}");
+        // No cuenta como fallo del cliente rápido.
+        assert_eq!(p.fast_failures.load(Ordering::Relaxed), 0);
+
+        p.set_login(Some(Login::Browser("firefox".into())));
+        let info = p.stream_info("aqz-KE-bpKQ", true).await.unwrap();
+        assert_eq!(info.url, "https://example.com/ok");
+        let calls = std::fs::read_to_string(&log).unwrap();
+        // Una vez sin sesión (el cliente rápido); después, solo con sesión.
+        assert_eq!(calls.lines().collect::<Vec<_>>(), ["anon", "logged"]);
     }
 
     #[tokio::test]

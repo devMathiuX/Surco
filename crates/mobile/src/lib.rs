@@ -150,6 +150,9 @@ pub fn error_kind(message: &str) -> ErrorKind {
         K::Timeout => ErrorKind::Timeout,
         K::Blocked => ErrorKind::Blocked,
         K::Server => ErrorKind::Server,
+        // En el celular todavía no se puede entrar con Google: se muestra el
+        // texto ("Este video tiene restricción de edad").
+        K::AgeRestricted => ErrorKind::Other,
         K::Other => ErrorKind::Other,
     }
 }

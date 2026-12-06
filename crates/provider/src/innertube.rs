@@ -538,6 +538,9 @@ fn parse_player(v: &Value) -> Result<StreamInfo> {
             let reason = text(&status["reason"])
                 .or_else(|| status["reason"].as_str().map(str::to_owned))
                 .unwrap_or_else(|| other.unwrap_or("sin estado").to_owned());
+            if crate::login::is_age_gate(&reason) || other.is_some_and(crate::login::is_age_gate) {
+                return Err(Error::AgeRestricted(reason));
+            }
             if other == Some("LOGIN_REQUIRED") || reason.contains("bot") {
                 return Err(Error::BotCheck(reason));
             }
