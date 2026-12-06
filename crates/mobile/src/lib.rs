@@ -23,9 +23,11 @@ mod account;
 mod library;
 mod recs;
 mod share;
+mod youtube;
 
 pub use account::SyncSummary;
 pub use library::{Home, PlayedSong, FAV_ID, OWN_SOURCE};
+pub use youtube::YoutubeBridge;
 
 uniffi::setup_scaffolding!();
 
@@ -395,6 +397,8 @@ pub struct Core {
     /// Un candado por video: pedidos simultáneos de la misma URL (AVPlayer
     /// pide varios rangos a la vez) esperan al primero en vez de repetirlo.
     fetching: Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
+    /// Cuenta de Google para los videos con restricción de edad.
+    youtube: youtube::Youtube,
 }
 
 impl std::fmt::Debug for Core {
@@ -535,6 +539,7 @@ impl Core {
             stream_http: surco_provider::stream_client(),
             urls: Mutex::new(HashMap::new()),
             fetching: Mutex::new(HashMap::new()),
+            youtube: youtube::Youtube::default(),
         }))
     }
 
@@ -710,7 +715,17 @@ impl Core {
         if let Some(info) = self.cached_url_since(&video_id, refresh.then_some(asked)) {
             return Ok(to_stream(info, STREAM_URL_TTL));
         }
-        let info = innertube::player(&self.stream_http, &video_id).await?;
+        let info = if self.youtube.is_age_gated(&video_id) {
+            self.logged_stream(&video_id).await?
+        } else {
+            match innertube::player(&self.stream_http, &video_id).await {
+                Err(surco_provider::Error::AgeRestricted(reason)) => {
+                    self.youtube.mark_age_gated(&video_id, &reason);
+                    self.logged_stream(&video_id).await?
+                }
+                other => other?,
+            }
+        };
         if let Ok(mut urls) = self.urls.lock() {
             urls.insert(video_id, (info.clone(), Instant::now()));
         }

@@ -7,6 +7,7 @@ mod audio_cache;
 mod deno;
 mod http_stream;
 pub mod innertube;
+pub mod logged;
 pub mod login;
 pub mod update;
 mod video_track;
@@ -58,6 +59,9 @@ pub enum Error {
     /// razón de YouTube) va al log, no al aviso.
     #[error("Este video tiene restricción de edad")]
     AgeRestricted(String),
+    /// YouTube ya no acepta la sesión de Google guardada.
+    #[error("Tu sesión de Google se cerró. Volvé a entrar.")]
+    LoginExpired(String),
     #[error("tiempo de espera agotado ({0:?})")]
     Timeout(Duration),
     #[error("respuesta inesperada: {0}")]
