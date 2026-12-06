@@ -84,7 +84,7 @@ struct NoticeView: View {
                 .foregroundStyle(p.text)
                 .padding(.horizontal, 16)
                 .padding(.vertical, 10)
-                .background(p.raised, in: Capsule())
+                .surface(p.raised, in: Capsule())
                 .padding(.top, 8)
                 .padding(.horizontal, 20)
                 .transition(.move(edge: .top).combined(with: .opacity))
@@ -139,7 +139,7 @@ struct MiniPlayer: View {
                 .frame(height: 2)
                 .padding(.horizontal, 12)
             }
-            .background(p.raised, in: RoundedRectangle(cornerRadius: p.radius == 0 ? 0 : 14, style: .continuous))
+            .surface(p.raised, in: RoundedRectangle(cornerRadius: p.radius == 0 ? 0 : 14, style: .continuous))
             .overlay {
                 RoundedRectangle(cornerRadius: p.radius == 0 ? 0 : 14, style: .continuous)
                     .stroke(p.border, lineWidth: p.id == "brutal" ? 2 : 0.5)

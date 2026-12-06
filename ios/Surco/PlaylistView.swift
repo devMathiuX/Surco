@@ -211,7 +211,7 @@ struct PlaylistView: View {
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 10)
-        .background(p.raised, in: RoundedRectangle(cornerRadius: p.radius == 0 ? 0 : 12, style: .continuous))
+        .surface(p.raised, in: RoundedRectangle(cornerRadius: p.radius == 0 ? 0 : 12, style: .continuous))
         .padding(.horizontal, 20)
         .padding(.bottom, 8)
     }
@@ -244,7 +244,7 @@ struct PlaylistView: View {
                         .foregroundStyle(on ? p.onAccent : p.accent)
                         .background(on ? p.accent : .clear, in: RoundedRectangle(cornerRadius: p.radius == 0 ? 0 : 23))
                         .frame(width: 50, height: 46)
-                        .background(p.raised, in: RoundedRectangle(cornerRadius: p.radius == 0 ? 0 : 23))
+                        .surface(p.raised, in: RoundedRectangle(cornerRadius: p.radius == 0 ? 0 : 23))
                 }
                 .buttonStyle(.plain)
             }

@@ -37,7 +37,7 @@ struct SettingsView: View {
                                 Image(systemName: "chevron.right").font(.footnote).foregroundStyle(p.secondary)
                             }
                             .padding(14)
-                            .background(p.card, in: RoundedRectangle(cornerRadius: p.corner, style: .continuous))
+                            .surface(p.card, in: RoundedRectangle(cornerRadius: p.corner, style: .continuous))
                         }
                         .buttonStyle(.plain)
                         .padding(.horizontal, 16)
@@ -57,7 +57,7 @@ struct SettingsView: View {
                             .fixedSize()
                         }
                         .padding(14)
-                        .background(p.card, in: RoundedRectangle(cornerRadius: p.corner, style: .continuous))
+                        .surface(p.card, in: RoundedRectangle(cornerRadius: p.corner, style: .continuous))
                         .padding(.horizontal, 16)
 
                         Toggle(isOn: Binding(get: { model.autoplay }, set: { _ in model.toggleAutoplay() })) {
@@ -68,7 +68,7 @@ struct SettingsView: View {
                         }
                         .tint(p.accent)
                         .padding(14)
-                        .background(p.card, in: RoundedRectangle(cornerRadius: p.corner, style: .continuous))
+                        .surface(p.card, in: RoundedRectangle(cornerRadius: p.corner, style: .continuous))
                         .padding(.horizontal, 16)
 
                         Toggle(isOn: Binding(get: { model.normalize }, set: { _ in model.toggleNormalize() })) {
@@ -79,7 +79,7 @@ struct SettingsView: View {
                         }
                         .tint(p.accent)
                         .padding(14)
-                        .background(p.card, in: RoundedRectangle(cornerRadius: p.corner, style: .continuous))
+                        .surface(p.card, in: RoundedRectangle(cornerRadius: p.corner, style: .continuous))
                         .padding(.horizontal, 16)
 
                         VStack(alignment: .leading, spacing: 10) {
@@ -97,7 +97,7 @@ struct SettingsView: View {
                             .pickerStyle(.segmented)
                         }
                         .padding(14)
-                        .background(p.card, in: RoundedRectangle(cornerRadius: p.corner, style: .continuous))
+                        .surface(p.card, in: RoundedRectangle(cornerRadius: p.corner, style: .continuous))
                         .padding(.horizontal, 16)
 
                         NavigationLink {
@@ -111,7 +111,7 @@ struct SettingsView: View {
                                 Image(systemName: "chevron.right").font(.footnote).foregroundStyle(p.secondary)
                             }
                             .padding(14)
-                            .background(p.card, in: RoundedRectangle(cornerRadius: p.corner, style: .continuous))
+                            .surface(p.card, in: RoundedRectangle(cornerRadius: p.corner, style: .continuous))
                         }
                         .padding(.horizontal, 16)
 
@@ -264,7 +264,7 @@ struct AccountSection: View {
                     .textContentType(.oneTimeCode)
                     .onChange(of: code) { _, v in code = String(v.filter(\.isNumber).prefix(8)) }
                     .padding(12)
-                    .background(p.raised, in: RoundedRectangle(cornerRadius: p.radius == 0 ? 0 : 10))
+                    .surface(p.raised, in: RoundedRectangle(cornerRadius: p.radius == 0 ? 0 : 10))
                 if model.accountBusy {
                     ProgressView().frame(maxWidth: .infinity)
                 } else {
@@ -289,7 +289,7 @@ struct AccountSection: View {
                     .submitLabel(.send)
                     .onSubmit { Task { await model.sendCode(email) } }
                     .padding(12)
-                    .background(p.raised, in: RoundedRectangle(cornerRadius: p.radius == 0 ? 0 : 10))
+                    .surface(p.raised, in: RoundedRectangle(cornerRadius: p.radius == 0 ? 0 : 10))
                 if model.accountBusy {
                     ProgressView().frame(maxWidth: .infinity)
                 } else {
@@ -302,7 +302,7 @@ struct AccountSection: View {
             }
         }
         .padding(16)
-        .background(p.card, in: RoundedRectangle(cornerRadius: p.corner, style: .continuous))
+        .surface(p.card, in: RoundedRectangle(cornerRadius: p.corner, style: .continuous))
         .confirmationDialog(tr("delete_account_confirm"), isPresented: $confirmDelete, titleVisibility: .visible) {
             Button(tr("delete_account"), role: .destructive) { Task { await model.deleteAccount() } }
             Button(tr("cancel"), role: .cancel) {}

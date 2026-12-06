@@ -22,6 +22,8 @@ struct ThemePalette: Equatable {
     /// Sin portadas ni degradés (Minimal).
     var plain = false
 
+    /// Vidrio y Brillo: tarjetas de vidrio que desenfocan el fondo.
+    var glassy: Bool { id == "glass" || id == "glow" }
     /// Esquinas de tarjetas y portadas.
     var corner: CGFloat { radius == 0 ? 0 : min(radius * 2, 18) }
     /// Brillo del acento alrededor de botones y portadas.
@@ -29,7 +31,11 @@ struct ThemePalette: Equatable {
     /// Segundo color de los degradés: acento hacia turquesa.
     var accent2: Color { plain ? accent : accent.mix(with: Color(hex: 0x5EEAD4), by: 0.65) }
     /// Fondo de tarjetas: un poco más claro que el fondo.
-    var card: Color { dark ? background.mix(with: .white, by: 0.045) : background.mix(with: .black, by: 0.03) }
+    /// En Vidrio y Brillo es un velo claro sobre el vidrio (ver `surface`).
+    var card: Color {
+        if glassy { return .white.opacity(0.05) }
+        return dark ? background.mix(with: .white, by: 0.045) : background.mix(with: .black, by: 0.03)
+    }
 
     static let all: [ThemePalette] = [
         ThemePalette(id: "dark", dark: true, radius: 6, background: Color(hex: 0x0D1016), panel: Color(hex: 0x131722),
@@ -150,13 +156,62 @@ struct Backdrop: View {
 
     var body: some View {
         if let colors = p.backdrop {
-            if p.radialBackdrop {
-                RadialGradient(colors: colors, center: .top, startRadius: 0, endRadius: 700)
-            } else {
-                LinearGradient(colors: colors, startPoint: .topLeading, endPoint: .bottomTrailing)
+            ZStack {
+                if p.radialBackdrop {
+                    RadialGradient(colors: colors, center: .top, startRadius: 0, endRadius: 700)
+                } else {
+                    LinearGradient(colors: colors, startPoint: .topLeading, endPoint: .bottomTrailing)
+                }
+                // Manchas de color suaves: lo que el vidrio deja ver desenfocado.
+                if p.glassy { blobs }
             }
+            .drawingGroup()
         } else {
             p.background
+        }
+    }
+
+    private var blobs: some View {
+        GeometryReader { geo in
+            let w = geo.size.width, h = geo.size.height
+            ZStack {
+                Circle().fill(p.accent.opacity(0.55)).frame(width: w * 0.9).position(x: w * 0.85, y: h * 0.12)
+                Circle().fill(p.accent2.opacity(0.40)).frame(width: w * 0.8).position(x: w * 0.1, y: h * 0.48)
+                Circle().fill(p.accent.opacity(0.35)).frame(width: w * 0.7).position(x: w * 0.8, y: h * 0.85)
+            }
+            .blur(radius: 70)
+        }
+    }
+}
+
+extension View {
+    /// Fondo de tarjetas, botones y del reproductor chico. En Vidrio y Brillo
+    /// es vidrio tipo Liquid Glass: desenfoca lo que hay atrás (en vez de
+    /// dejarlo ver tal cual), con un borde con brillo arriba.
+    func surface<S: InsettableShape>(_ fill: Color, in shape: S) -> some View {
+        modifier(Surface(fill: fill, shape: shape))
+    }
+}
+
+private struct Surface<S: InsettableShape>: ViewModifier {
+    @Environment(\.palette) private var p
+    let fill: Color
+    let shape: S
+
+    func body(content: Content) -> some View {
+        if p.glassy {
+            content.background {
+                shape.fill(.ultraThinMaterial)
+                    .overlay(shape.fill(fill))
+                    .overlay(
+                        shape.strokeBorder(
+                            LinearGradient(colors: [.white.opacity(0.5), .white.opacity(0.06), .white.opacity(0.2)],
+                                           startPoint: .topLeading, endPoint: .bottomTrailing),
+                            lineWidth: 0.8))
+                    .shadow(color: .black.opacity(0.22), radius: 10, y: 5)
+            }
+        } else {
+            content.background(fill, in: shape)
         }
     }
 }
