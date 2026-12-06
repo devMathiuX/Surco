@@ -1,0 +1,51 @@
+{
+  "name": "Surco",
+  "identifier": "io.github.devmathiux.surco.source",
+  "subtitle": "La app de Surco para iPhone.",
+  "description": "Reproductor de música gratis y sin publicidad: importá tus playlists de Spotify y YouTube y escuchalas con el audio de YouTube. Temas, cola, ecualizador de 10 bandas y una cuenta opcional que sincroniza con la PC y Android.",
+  "iconURL": "https://devmathiux.github.io/Surco/img/surco-ios.png",
+  "website": "https://devmathiux.github.io/Surco/",
+  "tintColor": "4C7EF3",
+  "apps": [
+    {
+      "name": "Surco",
+      "bundleIdentifier": "io.github.devmathiux.surco",
+      "developerName": "devMathiuX",
+      "subtitle": "Tu música de Spotify y YouTube, sin publicidad.",
+      "localizedDescription": "Reproductor de música gratis y sin publicidad: importá tus playlists de Spotify y YouTube y escuchalas con el audio de YouTube. Temas, cola, ecualizador de 10 bandas y una cuenta opcional que sincroniza con la PC y Android.",
+      "iconURL": "https://devmathiux.github.io/Surco/img/surco-ios.png",
+      "tintColor": "4C7EF3",
+      "category": "entertainment",
+      "screenshots": [
+        "https://devmathiux.github.io/Surco/img/ios-inicio.jpg",
+        "https://devmathiux.github.io/Surco/img/ios-playlist.jpg",
+        "https://devmathiux.github.io/Surco/img/ios-busqueda.jpg",
+        "https://devmathiux.github.io/Surco/img/ios-vidrio.jpg"
+      ],
+      "versions": [
+        {
+          "version": "1.9.0",
+          "buildVersion": "1.9.0",
+          "date": "2026-12-04T12:29:37Z",
+          "localizedDescription": "Surco 1.9.0. Notas de la versión: https://github.com/devMathiuX/Surco/releases/tag/v1.9.0",
+          "downloadURL": "https://github.com/devMathiuX/Surco/releases/download/v1.9.0/Surco-1.9.0-ios.ipa",
+          "size": 3830180,
+          "minOSVersion": "17.0"
+        }
+      ],
+      "version": "1.9.0",
+      "versionDate": "2026-12-04T12:29:37Z",
+      "versionDescription": "Surco 1.9.0. Notas de la versión: https://github.com/devMathiuX/Surco/releases/tag/v1.9.0",
+      "downloadURL": "https://github.com/devMathiuX/Surco/releases/download/v1.9.0/Surco-1.9.0-ios.ipa",
+      "size": 3830180,
+      "appPermissions": {
+        "entitlements": [],
+        "privacy": {},
+        "background": [
+          "audio"
+        ]
+      }
+    }
+  ],
+  "news": []
+}

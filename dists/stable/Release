@@ -1,0 +1,20 @@
+Architectures: amd64
+Codename: stable
+Components: main
+Date: Fri, 04 Dec 2026 12:45:11 +0000
+Description: Surco: playlists de Spotify con audio de YouTube
+Label: Surco
+Origin: Surco
+Suite: stable
+MD5Sum:
+ 964a8f843cd4b925869431ff4981a52d             2574 main/binary-amd64/Packages
+ 8e667810d8889a2a368b010f801cd927             1001 main/binary-amd64/Packages.gz
+SHA1:
+ 790edf7103db9f8c58ad6c56fe6013f56e4e7dfe             2574 main/binary-amd64/Packages
+ e0ab20623da85bd574da309b8dc578233ede4526             1001 main/binary-amd64/Packages.gz
+SHA256:
+ a35ff55de103e566ab2552928b9ad3ff2ef18ae2555a347223226b439622460b             2574 main/binary-amd64/Packages
+ 9618f70945d07cc90164c41953e61b80154ae7185a39815f16f6de79c34b8475             1001 main/binary-amd64/Packages.gz
+SHA512:
+ 4b8ff6bf3f3d4cf028c772aa02f1ca1fbce39aa414a40fa8918ecf0f830ef4fdd30b93901017ae2393d668729a717288d313ab16ffce8df8f9ff36cb4b833d8c             2574 main/binary-amd64/Packages
+ fdcd22b7721f6cb133f9a64a551db7ad0e3d7eda8c082c5490cdf4359b1c8af1b3f7075e31f234f5026f986ddc94bac66a94a8c2f22f743916b2b462650eb675             1001 main/binary-amd64/Packages.gz

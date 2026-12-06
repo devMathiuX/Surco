@@ -1,0 +1,203 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Playlist compartida · Surco</title>
+<meta name="description" content="Una playlist compartida desde Surco. Abrila en Surco para sumarla a tu biblioteca.">
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#0d1016">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Playlist compartida · Surco">
+<meta property="og:description" content="Abrila en Surco para sumarla a tu biblioteca.">
+<meta property="og:image" content="https://devmathiux.github.io/Surco/img/og.png">
+<link rel="icon" type="image/png" href="../favicon.png">
+<style>
+:root {
+  --accent: #4c7ef3;
+  --accent-rgb: 76 126 243;
+  --bg: #0b0d12;
+  --panel: #141822;
+  --line: #232a37;
+  --text: #e8ebf1;
+  --muted: #8b94a5;
+  --radius: 14px;
+  color-scheme: dark;
+}
+*, *::before, *::after { box-sizing: border-box; }
+body {
+  margin: 0; min-height: 100vh;
+  background:
+    radial-gradient(620px 360px at 80% 0%, rgb(var(--accent-rgb) / .18), transparent 70%),
+    var(--bg);
+  color: var(--text);
+  font: 16px/1.55 system-ui, -apple-system, "Segoe UI", Roboto, Ubuntu, Cantarell, "Noto Sans", sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+a { color: inherit; }
+.wrap { max-width: 760px; margin: 0 auto; padding: 0 16px 64px; }
+header { display: flex; align-items: center; height: 64px; }
+.brand { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 20px; text-decoration: none; }
+.brand img { width: 30px; height: 30px; }
+.stop-light { stop-color: #8fb0ff; } .stop-mid { stop-color: var(--accent); } .stop-dark { stop-color: #2a55c4; }
+.stroke-light { stroke: #8fb0ff; }
+
+.head { display: flex; gap: 20px; align-items: center; margin: 24px 0 28px; }
+.mosaic {
+  flex: none; width: 132px; height: 132px; border-radius: var(--radius); overflow: hidden;
+  display: grid; grid-template-columns: 1fr 1fr; background: var(--panel); border: 1px solid var(--line);
+}
+.mosaic img { width: 100%; height: 100%; object-fit: cover; }
+.mosaic.one { grid-template-columns: 1fr; }
+.kicker { color: var(--muted); font-size: 13px; text-transform: uppercase; letter-spacing: .08em; margin: 0; }
+h1 { margin: 2px 0 4px; font-size: clamp(26px, 6vw, 38px); line-height: 1.15; letter-spacing: -.02em; overflow-wrap: anywhere; }
+.meta { color: var(--muted); margin: 0; }
+
+.actions { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 10px; }
+.btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+  height: 44px; padding: 0 20px; border-radius: 999px; font-family: inherit; font-size: 15px; font-weight: 600; line-height: 1;
+  text-decoration: none; cursor: pointer; border: 1px solid var(--line); background: var(--panel); color: var(--text);
+}
+.btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+.btn:hover { filter: brightness(1.1); }
+.hint { color: var(--muted); font-size: 14px; margin: 0 0 28px; }
+.hint a { color: var(--text); }
+
+ol { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--line); }
+li { display: grid; grid-template-columns: 28px 44px 1fr auto; gap: 12px; align-items: center; padding: 8px 0; border-bottom: 1px solid var(--line); }
+li .n { color: var(--muted); font-size: 13px; text-align: right; font-variant-numeric: tabular-nums; }
+li .c { width: 44px; height: 44px; border-radius: 8px; background: var(--panel); object-fit: cover; }
+li .t { min-width: 0; }
+li .t b, li .t span { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+li .t b { font-weight: 500; }
+li .t span { color: var(--muted); font-size: 14px; }
+li .d { color: var(--muted); font-size: 14px; font-variant-numeric: tabular-nums; }
+.more { color: var(--muted); font-size: 14px; padding: 12px 0; }
+
+.state { text-align: center; padding: 80px 0; color: var(--muted); }
+.state h1 { color: var(--text); }
+.toast {
+  position: fixed; left: 50%; bottom: 24px; transform: translate(-50%, 20px); opacity: 0;
+  background: var(--panel); border: 1px solid var(--line); border-radius: 999px; padding: 10px 18px;
+  transition: opacity .2s, transform .2s; pointer-events: none; font-size: 14px;
+}
+.toast.on { opacity: 1; transform: translate(-50%, 0); }
+@media (max-width: 520px) {
+  .head { flex-direction: column; align-items: flex-start; }
+  .mosaic { width: 112px; height: 112px; }
+  .btn { flex: 1 1 100%; }
+  li { grid-template-columns: 22px 40px 1fr auto; gap: 10px; }
+  li .c { width: 40px; height: 40px; }
+}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header><a class="brand" href="../"><img src="../img/logo.png" alt="">Surco</a></header>
+  <main id="main"><div class="state" data-t="loading">Cargando la playlist…</div></main>
+</div>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+<script>
+(() => {
+  // El mismo proyecto y clave pública que la app (crates/app/src/account.rs).
+  const API = "https://toctkkrstlzzncgyvctl.supabase.co";
+  const KEY = "sb_publishable_HZpsXBr5Mxyv1ZFnecG1QA_Q20Mlasp";
+  const SHOWN = 200;
+
+  const en = !/^es\b/i.test(navigator.language || "es");
+  const T = en ? {
+    loading: "Loading the playlist…", kicker: "Shared playlist", open: "Open in Surco", copy: "Copy link",
+    copied: "Link copied", songs: n => n === 1 ? "1 song" : `${n} songs`,
+    hint: 'On a computer: in Surco, go to <b>Import</b> and paste the link. Don\'t have Surco? <a href="../#descargar">Download it free</a>.',
+    missing: "This link doesn't exist", missingSub: "It may have stopped being shared.", error: "Couldn't load the playlist",
+    errorSub: "Check your connection and try again.", more: n => `and ${n} more`, title: "Shared playlist · Surco",
+  } : {
+    loading: "Cargando la playlist…", kicker: "Playlist compartida", open: "Abrir en Surco", copy: "Copiar link",
+    copied: "Link copiado", songs: n => n === 1 ? "1 canción" : `${n} canciones`,
+    hint: '¿En la compu? En Surco andá a <b>Importar</b> y pegá el link. ¿No tenés Surco? <a href="../#descargar">Bajalo gratis</a>.',
+    missing: "Este link no existe", missingSub: "Puede que se haya dejado de compartir.", error: "No se pudo cargar la playlist",
+    errorSub: "Revisá la conexión y probá de nuevo.", more: n => `y ${n} más`, title: "Playlist compartida · Surco",
+  };
+  if (en) document.documentElement.lang = "en";
+  document.title = T.title;
+  const main = document.getElementById("main");
+  main.querySelector("[data-t]").textContent = T.loading;
+
+  const q = new URLSearchParams(location.search);
+  const code = (q.get("c") || location.hash.slice(1) || "").replace(/[^A-Za-z0-9]/g, "");
+
+  const el = (tag, attrs = {}, ...kids) => {
+    const e = document.createElement(tag);
+    for (const [k, v] of Object.entries(attrs)) {
+      if (k === "text") e.textContent = v; else if (k === "html") e.innerHTML = v; else e.setAttribute(k, v);
+    }
+    e.append(...kids);
+    return e;
+  };
+  const state = (title, sub) => {
+    main.replaceChildren(el("div", { class: "state" }, el("h1", { text: title }), el("p", { text: sub })));
+  };
+  const thumb = id => `https://i.ytimg.com/vi/${encodeURIComponent(id)}/mqdefault.jpg`;
+  const time = ms => {
+    const s = Math.round((ms || 0) / 1000);
+    if (!s) return "";
+    const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), r = String(s % 60).padStart(2, "0");
+    return h ? `${h}:${String(m).padStart(2, "0")}:${r}` : `${m}:${r}`;
+  };
+  const toast = text => {
+    const t = document.getElementById("toast");
+    t.textContent = text; t.classList.add("on");
+    clearTimeout(toast.timer); toast.timer = setTimeout(() => t.classList.remove("on"), 2200);
+  };
+
+  // Abre la app. En Android, con intent:// (si no está instalada, queda acá).
+  const appLink = () => /Android/i.test(navigator.userAgent)
+    ? `intent://p/${code}#Intent;scheme=surco;package=io.github.devmathiux.surco;end`
+    : `surco://p/${code}`;
+
+  const render = data => {
+    const tracks = Array.isArray(data.tracks) ? data.tracks : [];
+    const covers = [...new Set(tracks.map(t => t.youtube_id).filter(Boolean))].slice(0, 4);
+    const mosaic = el("div", { class: "mosaic" + (covers.length < 4 ? " one" : "") },
+      ...(covers.length >= 4 ? covers : covers.slice(0, 1)).map(id => el("img", { src: thumb(id), alt: "", loading: "lazy" })));
+    const total = tracks.reduce((a, t) => a + (t.duration_ms || 0), 0);
+    const meta = [T.songs(tracks.length), time(total)].filter(Boolean).join(" · ");
+    document.title = `${data.name} · Surco`;
+
+    const copy = el("button", { class: "btn", type: "button", text: T.copy });
+    copy.addEventListener("click", async () => {
+      try { await navigator.clipboard.writeText(location.href); toast(T.copied); }
+      catch { prompt(T.copy, location.href); }
+    });
+    const list = el("ol");
+    tracks.slice(0, SHOWN).forEach((t, i) => {
+      const artists = Array.isArray(t.artists) ? t.artists.join(", ") : "";
+      list.append(el("li", {},
+        el("span", { class: "n", text: String(i + 1) }),
+        t.youtube_id ? el("img", { class: "c", src: thumb(t.youtube_id), alt: "", loading: "lazy" }) : el("span", { class: "c" }),
+        el("div", { class: "t" }, el("b", { text: t.title || "" }), el("span", { text: artists })),
+        el("span", { class: "d", text: time(t.duration_ms) })));
+    });
+    main.replaceChildren(
+      el("div", { class: "head" }, mosaic,
+        el("div", {}, el("p", { class: "kicker", text: T.kicker }), el("h1", { text: data.name || "Playlist" }), el("p", { class: "meta", text: meta }))),
+      el("div", { class: "actions" }, el("a", { class: "btn primary", href: appLink(), text: T.open }), copy),
+      el("p", { class: "hint", html: T.hint }),
+      list,
+      ...(tracks.length > SHOWN ? [el("p", { class: "more", text: T.more(tracks.length - SHOWN) })] : []));
+  };
+
+  if (!code) { state(T.missing, T.missingSub); return; }
+  fetch(`${API}/rest/v1/rpc/shared_playlist`, {
+    method: "POST",
+    headers: { apikey: KEY, "Content-Type": "application/json" },
+    body: JSON.stringify({ p_code: code }),
+  })
+    .then(r => r.ok ? r.json() : Promise.reject(r.status))
+    .then(data => data ? render(data) : state(T.missing, T.missingSub))
+    .catch(() => state(T.error, T.errorSub));
+})();
+</script>
+</body>
+</html>
