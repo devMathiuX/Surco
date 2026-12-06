@@ -33,6 +33,25 @@ shot() {
   echo "Captura: $OUT/$name.png"
 }
 
+# Sin internet: la app sin red (un proxy que no existe corta todo lo que
+# sale del núcleo). Van primero, con la biblioteca vacía, y se sacan varias
+# capturas seguidas porque los avisos se van solos a los pocos segundos.
+OFFLINE="SIMCTL_CHILD_HTTPS_PROXY=http://127.0.0.1:9 SIMCTL_CHILD_HTTP_PROXY=http://127.0.0.1:9"
+burst() {
+  name=$1
+  shift
+  xcrun simctl terminate "$DEVICE" "$BUNDLE" 2>/dev/null || true
+  env SIMCTL_CHILD_SURCO_LANG=es "$@" xcrun simctl launch "$DEVICE" "$BUNDLE"
+  for i in 1 2 3 4 5 6; do
+    sleep 2
+    xcrun simctl io "$DEVICE" screenshot "$OUT/$name-$i.png"
+  done
+  echo "Capturas: $OUT/$name-*.png"
+}
+burst 00-sin-internet-importar $OFFLINE SIMCTL_CHILD_SURCO_SCREEN=library \
+  SIMCTL_CHILD_SURCO_IMPORT="https://open.spotify.com/playlist/37i9dQZF1DXcBWIGoYBM5M"
+burst 00b-sin-internet-buscar $OFFLINE SIMCTL_CHILD_SURCO_SCREEN=search SIMCTL_CHILD_SURCO_QUERY="soda stereo"
+
 # Primero la biblioteca (importa una playlist), después lo demás usa esos datos.
 WAIT=25 shot 01-playlist SIMCTL_CHILD_SURCO_SCREEN=playlist \
   SIMCTL_CHILD_SURCO_IMPORT="https://open.spotify.com/playlist/37i9dQZF1DXcBWIGoYBM5M"
