@@ -50,7 +50,9 @@ pub(crate) fn forward(code: Option<&str>) -> bool {
     let _ = s.set_write_timeout(Some(Duration::from_secs(1)));
     let _ = s.set_read_timeout(Some(Duration::from_secs(2)));
     let line = code.unwrap_or(SHOW);
-    if s.write_all(format!("{HELLO}\n{line}\n").as_bytes()).is_err() {
+    if s.write_all(format!("{HELLO}\n{line}\n").as_bytes())
+        .is_err()
+    {
         return false;
     }
     let mut answer = String::new();
