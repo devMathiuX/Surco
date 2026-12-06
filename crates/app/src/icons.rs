@@ -560,93 +560,168 @@ pub fn waves_if<'a, Message: 'a>(playing: bool) -> Element<'a, Message> {
     }
 }
 
-/// Logo de Surco (`packaging/icons/surco-256.png`, que sale de
-/// `surco-logo.png` con `packaging/icons/make_icons.py`), con las líneas
-/// azules pintadas del acento del tema. Se arma una vez por acento.
-/// La imagen se achica acá (Lanczos) al doble de los píxeles que ocupa,
-/// porque el renderer la achica sin promediar y de 256 a 28 px queda
-/// granulada; del doble a la mitad, en cambio, promedia bien.
-fn logo_handle(accent: Color, flat: bool, px: u32) -> Option<iced::widget::image::Handle> {
-    type Cache = Vec<([u8; 3], bool, u32, iced::widget::image::Handle)>;
-    static BASE: std::sync::OnceLock<Option<::image::RgbaImage>> = std::sync::OnceLock::new();
-    static CACHE: std::sync::Mutex<Cache> = std::sync::Mutex::new(Vec::new());
-    let key = accent.into_rgba8();
-    let key = [key[0], key[1], key[2]];
-    let mut cache = CACHE.lock().ok()?;
-    if let Some((_, _, _, h)) = cache
-        .iter()
-        .find(|(k, f, p, _)| *k == key && *f == flat && *p == px)
-    {
-        return Some(h.clone());
-    }
-    let base = BASE
-        .get_or_init(|| {
-            let png = include_bytes!("../../../packaging/icons/surco-256.png");
-            ::image::load_from_memory_with_format(png, ::image::ImageFormat::Png)
-                .ok()
-                .map(|i| i.into_rgba8())
-        })
-        .as_ref()?;
-    let mut img = if px < base.width() {
-        ::image::imageops::resize(base, px, px, ::image::imageops::FilterType::Lanczos3)
-    } else {
-        base.clone()
-    };
-    tint_logo(&mut img, key, flat);
-    let (w, h) = img.dimensions();
-    let handle = iced::widget::image::Handle::from_rgba(w, h, img.into_raw());
-    if cache.len() > 16 {
-        cache.remove(0);
-    }
-    cache.push((key, flat, px, handle.clone()));
-    Some(handle)
+/// Logo de Surco en vectorial: la forma negra irregular con borde, el
+/// vinilo y el brazo, con el acento del tema (el celeste del original es el
+/// acento aclarado; sin degradados en Minimal). Es el mismo dibujo que
+/// `packaging/icons/surco-logo.png`, en coordenadas de esa imagen
+/// (1024×1024), así se ve nítido en cualquier tamaño.
+struct Logo {
+    accent: Color,
+    /// Sin degradados (tema Minimal).
+    flat: bool,
 }
 
-/// Pinta las líneas del logo con `accent`: el azul oscuro pasa a ser el
-/// acento y el celeste el acento aclarado (sin degradado si `flat`). El
-/// relleno negro queda igual. Es la misma cuenta que hacen Android
-/// (`Components.kt`, `tintLogo`) e iPhone (`Components.swift`, `tintedLogo`).
-pub fn tint_logo(img: &mut ::image::RgbaImage, accent: [u8; 3], flat: bool) {
-    const FILL: [f32; 3] = [19.0, 23.0, 28.0];
-    let a = accent.map(f32::from);
-    let light = a.map(|c| c + (255.0 - c) * 0.35);
-    for px in img.pixels_mut() {
-        let [_, g, b, _] = px.0;
-        // Cuánto de línea tiene el píxel (0 = relleno, 1 = línea).
-        let t = ((f32::from(b) - 28.0) / 188.0).clamp(0.0, 1.0);
-        if t < 0.02 {
-            continue;
-        }
-        // Verde de la línea sin el relleno: 104 = azul, 168 = celeste.
-        let line_g = FILL[1] + (f32::from(g) - FILL[1]) / t;
-        let u = if flat {
-            0.0
-        } else {
-            ((line_g - 104.0) / 64.0).clamp(0.0, 1.0)
+/// Borde de la forma (línea central del trazo), en coordenadas de 1024.
+const LOGO_SHAPE: [(f32, f32); 12] = [
+    (876.0, 107.0),
+    (548.0, 214.0),
+    (490.0, 196.0),
+    (432.0, 183.0),
+    (340.0, 170.0),
+    (247.0, 172.0),
+    (157.0, 190.0),
+    (186.0, 319.0),
+    (128.0, 891.0),
+    (516.0, 895.0),
+    (879.0, 749.0),
+    (819.0, 573.0),
+];
+
+impl<Message> canvas::Program<Message> for Logo {
+    type State = ();
+
+    fn draw(
+        &self,
+        _state: &(),
+        renderer: &Renderer,
+        _theme: &Theme,
+        bounds: Rectangle,
+        _cursor: mouse::Cursor,
+    ) -> Vec<Geometry> {
+        use canvas::gradient::Linear;
+        use iced::Radians;
+        let mut frame = Frame::new(renderer, bounds.size());
+        // Cuadrado de 870 alrededor de la forma (como los íconos).
+        let k = bounds.width.min(bounds.height) / 870.0;
+        let p = |x: f32, y: f32| Point::new((x - 71.5) * k, (y - 66.0) * k);
+        let c = p(512.0, 512.0);
+        let a = self.accent;
+        let light = Color {
+            r: a.r + (1.0 - a.r) * 0.35,
+            g: a.g + (1.0 - a.g) * 0.35,
+            b: a.b + (1.0 - a.b) * 0.35,
+            a: 1.0,
         };
-        for i in 0..3 {
-            let shade = a[i] + (light[i] - a[i]) * u;
-            px.0[i] = (FILL[i] + t * (shade - FILL[i])).round().clamp(0.0, 255.0) as u8;
+        let mix = |t: f32| {
+            if self.flat {
+                a
+            } else {
+                Color {
+                    r: a.r + (light.r - a.r) * t,
+                    g: a.g + (light.g - a.g) * t,
+                    b: a.b + (light.b - a.b) * t,
+                    a: 1.0,
+                }
+            }
+        };
+        let gradient = |x1: f32, y1: f32, x2: f32, y2: f32| {
+            if self.flat {
+                return canvas::Style::Solid(a);
+            }
+            canvas::Style::Gradient(canvas::Gradient::Linear(
+                Linear::new(p(x1, y1), p(x2, y2))
+                    .add_stop(0.0, light)
+                    .add_stop(1.0, a),
+            ))
+        };
+        // En tamaños chicos los trazos no bajan de un mínimo visible.
+        let line = |style: canvas::Style, w: f32, min: f32| Stroke {
+            style,
+            width: (w * k).max(min),
+            line_cap: stroke::LineCap::Round,
+            line_join: stroke::LineJoin::Round,
+            ..Stroke::default()
+        };
+        let fill = Color::from_rgb8(0x13, 0x17, 0x1C);
+        let shape = Path::new(|b| {
+            let (x, y) = LOGO_SHAPE[0];
+            b.move_to(p(x, y));
+            for &(x, y) in &LOGO_SHAPE[1..] {
+                b.line_to(p(x, y));
+            }
+            b.close();
+        });
+        frame.fill(&shape, fill);
+
+        let arc = |r: f32, from: f32, to: f32| {
+            Path::new(|b| {
+                b.arc(path::Arc {
+                    center: c,
+                    radius: r * k,
+                    start_angle: Radians(from.to_radians()),
+                    end_angle: Radians(to.to_radians()),
+                });
+            })
+        };
+        let groove = canvas::Style::Solid(mix(0.5));
+        // En tamaños chicos (la barra lateral) van menos surcos: con todos,
+        // las líneas se pegan y el disco se ve sucio.
+        let small = k < 0.05;
+        if !small {
+            // Surco de afuera: solo lo que cae adentro de la forma.
+            frame.stroke(&arc(328.0, 15.5, 260.5), line(groove, 8.0, 0.7));
+            frame.stroke(&arc(328.0, 286.0, 349.5), line(groove, 8.0, 0.7));
         }
+        frame.stroke(&Path::circle(c, 272.0 * k), line(groove, 7.0, 0.7));
+        if !small {
+            let short = canvas::Style::Solid(Color { a: 0.8, ..a });
+            frame.stroke(&arc(216.0, 0.0, 58.0), line(short, 6.0, 0.6));
+            frame.stroke(&arc(216.0, 180.0, 236.0), line(short, 6.0, 0.6));
+        }
+        // Etiqueta y eje.
+        frame.stroke(
+            &Path::circle(c, 144.0 * k),
+            line(gradient(400.0, 400.0, 624.0, 624.0), 13.0, 1.0),
+        );
+        frame.stroke(
+            &Path::circle(c, 32.0 * k),
+            line(canvas::Style::Solid(mix(0.3)), 10.0, 0.8),
+        );
+        // Brazo y cápsula.
+        let arm = Path::new(|b| {
+            b.move_to(p(798.0, 132.0));
+            b.line_to(p(758.0, 290.0));
+            b.quadratic_curve_to(p(750.0, 330.0), p(700.0, 378.0));
+        });
+        frame.stroke(&arm, line(gradient(800.0, 130.0, 700.0, 380.0), 16.0, 1.1));
+        let head = Path::new(|b| {
+            b.move_to(p(615.0, 384.0));
+            b.line_to(p(674.0, 328.0));
+            b.line_to(p(706.0, 361.0));
+            b.line_to(p(647.0, 417.0));
+            b.close();
+        });
+        frame.fill(&head, fill);
+        frame.stroke(
+            &head,
+            Stroke {
+                line_join: stroke::LineJoin::Miter,
+                ..line(canvas::Style::Solid(mix(0.85)), 10.0, 0.8)
+            },
+        );
+        // El borde va arriba, así tapa las puntas de los surcos.
+        frame.stroke(&shape, line(canvas::Style::Solid(a), 21.0, 1.2));
+        vec![frame.into_geometry()]
     }
 }
-
-/// Escala de la interfaz en % (Ajustes), para saber cuántos píxeles ocupa
-/// el logo. La actualiza `main`.
-pub static UI_SCALE: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(100);
 
 /// Logo de Surco de `size` px, con el acento del tema.
 pub fn logo<'a, Message: 'a>(size: f32) -> Element<'a, Message> {
-    let scale = UI_SCALE.load(std::sync::atomic::Ordering::Relaxed) as f32 / 100.0;
-    let px = (size * scale * 2.0).round().max(1.0) as u32;
-    match logo_handle(theme::colors().accent, theme::minimal(), px) {
-        Some(h) => iced::widget::image(h)
-            .width(Length::Fixed(size))
-            .height(Length::Fixed(size))
-            .into(),
-        None => iced::widget::Space::new()
-            .width(Length::Fixed(size))
-            .height(Length::Fixed(size))
-            .into(),
-    }
+    Canvas::new(Logo {
+        accent: theme::colors().accent,
+        flat: theme::minimal(),
+    })
+    .width(Length::Fixed(size))
+    .height(Length::Fixed(size))
+    .into()
 }

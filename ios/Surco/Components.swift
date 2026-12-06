@@ -310,7 +310,7 @@ private struct MiniPlayerRoom: ViewModifier {
 /// El logo de Surco (imagen `Logo`) con las líneas azules pintadas del
 /// acento: el azul oscuro pasa a ser el acento y el celeste el acento
 /// aclarado (sin degradado en Minimal). El relleno negro queda igual. Es la
-/// misma cuenta que la PC (`icons.rs`, `tint_logo`) y Android (`tintLogo`).
+/// misma cuenta que Android (`tintLogo`); la PC lo dibuja en vectorial (`icons.rs`).
 struct SurcoLogo: View {
     @Environment(\.palette) private var p
 

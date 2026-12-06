@@ -110,10 +110,7 @@ fn main() -> anyhow::Result<()> {
         .theme(Surco::theme)
         .style(Surco::style)
         .subscription(Surco::subscription)
-        .scale_factor(|s: &Surco| {
-            icons::UI_SCALE.store(s.settings.ui_scale, std::sync::atomic::Ordering::Relaxed);
-            s.settings.ui_scale as f32 / 100.0
-        })
+        .scale_factor(|s: &Surco| s.settings.ui_scale as f32 / 100.0)
         .window(window::Settings {
             size: Size::new(1000.0, 640.0),
             min_size: Some(Size::new(800.0, 500.0)),

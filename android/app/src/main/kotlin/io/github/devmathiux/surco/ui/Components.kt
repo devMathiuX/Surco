@@ -551,7 +551,7 @@ val NoPadding = PaddingValues(0.dp)
  * El logo de Surco (`R.drawable.logo`) con las líneas azules pintadas del
  * acento: el azul oscuro pasa a ser [accent] y el celeste el acento aclarado
  * (sin degradado si [flat]). El relleno negro queda igual. Es la misma cuenta
- * que la PC (`icons.rs`, `tint_logo`) y el iPhone (`tintedLogo`).
+ * que el iPhone (`tintedLogo`); la PC lo dibuja en vectorial (`icons.rs`, `Logo`).
  */
 @Composable
 fun SurcoLogo(modifier: Modifier = Modifier) {
