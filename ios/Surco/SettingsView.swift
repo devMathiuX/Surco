@@ -119,6 +119,10 @@ struct SettingsView: View {
                         AccountSection()
                             .padding(.horizontal, 16)
 
+                        group(tr("youtube_title"), nil)
+                        YoutubeSection()
+                            .padding(.horizontal, 16)
+
                         Text(trf("version", model.version()))
                             .font(.footnote)
                             .foregroundStyle(p.secondary)

@@ -259,7 +259,9 @@ Tocá **Entrar con Google**. Si ya tenés YouTube abierto con tu cuenta en el na
 
 En Windows, Chrome y Edge no dejan que otras apps lean la sesión: usá Firefox, o exportá las cookies de youtube.com a un archivo `cookies.txt` con una extensión del navegador (en una ventana privada, y cerrala después) y cargalo con **Cargar cookies.txt**. Ese archivo se guarda cifrado, y la clave queda en el llavero del sistema.
 
-Surco usa la cuenta solo para los videos que YouTube no da sin ella. **Aviso:** Google a veces bloquea o pide verificar las cuentas que se usan desde apps que no son suyas. Si te preocupa, usá una cuenta secundaria mayor de edad. En el teléfono todavía no se puede.
+Surco usa la cuenta solo para los videos que YouTube no da sin ella. **Aviso:** Google a veces bloquea o pide verificar las cuentas que se usan desde apps que no son suyas. Si te preocupa, usá una cuenta secundaria mayor de edad.
+
+En el teléfono, en **Ajustes > YouTube: videos con restricción de edad**, tocá **Entrar con Google** y entrá con tu cuenta en la página de Google que se abre. La sesión queda guardada en el almacenamiento seguro del teléfono (Keystore en Android, Llavero en iPhone). La primera canción con restricción de edad tarda unos segundos más: Surco tiene que preparar el reproductor de YouTube. En Android hace falta Android System WebView actualizado.
 
 ### Compartir una playlist
 

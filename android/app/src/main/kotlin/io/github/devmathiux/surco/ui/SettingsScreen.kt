@@ -72,6 +72,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.devmathiux.surco.R
+import io.github.devmathiux.surco.core
 
 private val ThemeNames = mapOf(
     "dark" to R.string.theme_dark, "green" to R.string.theme_green, "light" to R.string.theme_light,
@@ -173,6 +174,8 @@ internal fun SettingsScreen(vm: SurcoViewModel) {
         }
         item { Group(stringResource(R.string.account)) }
         item { AccountSection(vm) }
+        item { Group(stringResource(R.string.youtube_title)) }
+        item { YoutubeSection() }
         item {
             Text(stringResource(R.string.version, vm.version()), Modifier.padding(horizontal = 20.dp, vertical = 16.dp), color = P.textSecondary)
         }
@@ -534,5 +537,39 @@ private fun AccountSection(vm: SurcoViewModel) {
             },
             dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text(stringResource(R.string.cancel)) } },
         )
+    }
+}
+
+/** Cuenta de Google (opcional) para los videos con restricción de edad. */
+@Composable
+private fun YoutubeSection() {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val p = P
+    var signedIn by remember { mutableStateOf(ctx.core.youtubeSignedIn()) }
+    val login = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult(),
+    ) { signedIn = ctx.core.youtubeSignedIn() }
+    Column(Modifier.padding(horizontal = 16.dp).fillMaxWidth().card(p).padding(16.dp)) {
+        if (signedIn) {
+            Text(stringResource(R.string.youtube_connected), color = p.text)
+        } else {
+            Text(stringResource(R.string.youtube_intro), color = p.textSecondary, style = MaterialTheme.typography.bodyMedium)
+        }
+        Spacer(Modifier.height(8.dp))
+        Text(stringResource(R.string.youtube_warning), color = p.textSecondary, style = MaterialTheme.typography.bodySmall)
+        Spacer(Modifier.height(12.dp))
+        if (signedIn) {
+            OutlinePill(stringResource(R.string.youtube_disconnect), onClick = {
+                io.github.devmathiux.surco.YoutubeSession.clear(ctx)
+                ctx.core.setYoutubeSession(null)
+                signedIn = false
+            })
+        } else {
+            PillButton(
+                stringResource(R.string.youtube_sign_in),
+                onClick = { login.launch(android.content.Intent(ctx, io.github.devmathiux.surco.YoutubeLoginActivity::class.java)) },
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
     }
 }

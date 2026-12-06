@@ -177,4 +177,10 @@
     <string name="crossfade">Smooth transition</string>
     <string name="crossfade_hint">Fades out the end of each song and fades in the next one.</string>
     <string name="crossfade_seconds">%1$d s</string>
+    <string name="youtube_title">YouTube: age-restricted videos</string>
+    <string name="youtube_intro">Optional. Some songs are only in age-restricted videos, and YouTube only plays those for an adult Google account. This is your Google account, not your Surco account.</string>
+    <string name="youtube_warning">Heads up: Google sometimes blocks or asks to verify accounts used from apps that aren\'t its own. If that worries you, use a secondary (adult) account.</string>
+    <string name="youtube_sign_in">Sign in with Google</string>
+    <string name="youtube_connected">Connected. Surco uses your Google account only for age-restricted videos.</string>
+    <string name="youtube_disconnect">Disconnect</string>
 </resources>
