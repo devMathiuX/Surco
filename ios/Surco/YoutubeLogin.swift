@@ -206,15 +206,6 @@ private struct YoutubeWebView: UIViewRepresentable {
         func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
             parent.loading = false
         }
-
-        // Que youtube.com no salte a la app de YouTube (enlace universal):
-        // la sesión tiene que quedar en esta vista web.
-        func webView(
-            _ webView: WKWebView,
-            decidePolicyFor navigationAction: WKNavigationAction
-        ) async -> WKNavigationActionPolicy {
-            .allowWithoutTryingAppLink
-        }
     }
 }
 
