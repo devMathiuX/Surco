@@ -37,6 +37,10 @@ ArchitecturesInstallIn64BitMode=x64compatible
 ; igual queda algo, el Restart Manager lo cierra a la fuerza.
 CloseApplications=force
 RestartApplications=no
+; Avisa a Windows que cambiaron íconos y asociaciones (el link surco://), así
+; los accesos directos y la barra de tareas muestran el ícono nuevo al
+; actualizar en vez del que tenía guardado.
+ChangesAssociations=yes
 
 [Languages]
 Name: "spanish"; MessagesFile: "compiler:Languages\Spanish.isl"
@@ -89,4 +93,15 @@ function InitializeUninstall(): Boolean;
 begin
   CloseSurco();
   Result := True;
+end;
+
+// Al terminar de instalar, que Windows vuelva a leer los íconos: si no,
+// los accesos directos siguen con el ícono viejo guardado en su caché.
+procedure CurStepChanged(CurStep: TSetupStep);
+var
+  Code: Integer;
+begin
+  if CurStep = ssPostInstall then
+    Exec(ExpandConstant('{sys}\ie4uinit.exe'), '-show', '', SW_HIDE,
+      ewWaitUntilTerminated, Code);
 end;
