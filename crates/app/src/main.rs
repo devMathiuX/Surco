@@ -41,6 +41,7 @@ mod updater;
 mod view;
 mod warm;
 mod welcome;
+mod youtube;
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -195,6 +196,9 @@ fn audio_cache_dir() -> Option<PathBuf> {
 /// Provider (yt-dlp + caché de URLs) con la caché de audio en disco.
 fn make_provider(ytdlp: YtDlp) -> Arc<Provider> {
     let mut p = Provider::new(ytdlp);
+    if let Some(dir) = youtube::temp_dir() {
+        p = p.with_login_store(dir, youtube::jar_saver());
+    }
     // `SURCO_NO_DIRECT=1` vuelve a pedir todo el audio por yt-dlp.
     if std::env::var_os("SURCO_NO_DIRECT").is_none() {
         p = p.with_direct_player();
@@ -278,6 +282,8 @@ struct Surco {
     store: Option<Store>,
     /// Cuenta para sincronizar (opcional).
     account: account::Account,
+    /// Sesión de YouTube para videos con restricción de edad.
+    youtube: youtube::YouTube,
     /// Última fuente anotada en el historial.
     recorded: Option<Source>,
     /// Ajustes de la pantalla de ajustes.
@@ -485,6 +491,7 @@ enum Message {
     StartRadio,
     /// Cuenta y sincronización.
     Account(account::AccountMsg),
+    YouTube(youtube::YouTubeMsg),
     /// Agregar o quitar de favoritas.
     ToggleFavorite(surco_core::Track),
     RadioLoaded(bool, radio::RadioResult),
@@ -629,6 +636,7 @@ impl Surco {
             notice: None,
             notice_id: 0,
             account: account::Account::load(),
+            youtube: youtube::YouTube::default(),
             resolver,
             resolutions: HashMap::new(),
             active: None,
@@ -710,6 +718,7 @@ impl Surco {
             .map(Message::WindowHandle);
         let ytdlp = state.refresh_ytdlp();
         let deno = state.refresh_deno();
+        let youtube = state.load_youtube();
         (
             state,
             Task::batch([
@@ -720,6 +729,7 @@ impl Surco {
                 ytdlp,
                 deno,
                 resume,
+                youtube,
                 // Sincronizar al abrir (si hay cuenta).
                 Task::done(Message::Account(account::AccountMsg::Tick)),
                 match START_LINK.get() {
@@ -806,6 +816,7 @@ impl Surco {
                 let provider = make_provider(YtDlp::new(&path));
                 self.provider = Some(Arc::clone(&provider));
                 self.send(Command::SetProvider(provider));
+                self.apply_youtube_login();
                 self.ytdlp = YtDlpState::Found(path);
                 self.check_js_runtime();
                 self.tools_changed();
@@ -968,6 +979,7 @@ impl Surco {
             Message::SettingsQuery(q) => self.settings_query = q,
             Message::ClearAudioCache => self.clear_audio_cache(),
             Message::Account(msg) => return self.account_update(msg),
+            Message::YouTube(msg) => return self.youtube_update(msg),
             Message::ToggleFavorite(track) => {
                 self.song_menu = None;
                 self.toggle_favorite(track);

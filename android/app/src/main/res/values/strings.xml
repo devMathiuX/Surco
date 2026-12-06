@@ -177,4 +177,10 @@
     <string name="crossfade">Transición suave</string>
     <string name="crossfade_hint">Baja el final de cada canción y sube el principio de la siguiente.</string>
     <string name="crossfade_seconds">%1$d s</string>
+    <string name="youtube_title">YouTube: videos con restricción de edad</string>
+    <string name="youtube_intro">Opcional. Algunas canciones solo están en videos con restricción de edad, y YouTube los da únicamente a una cuenta de Google mayor de edad. Es tu cuenta de Google, no la de Surco.</string>
+    <string name="youtube_warning">Aviso: Google a veces bloquea o pide verificar las cuentas que se usan desde apps que no son suyas. Si te preocupa, usá una cuenta secundaria (mayor de edad).</string>
+    <string name="youtube_sign_in">Entrar con Google</string>
+    <string name="youtube_connected">Conectada. Surco usa tu cuenta de Google solo para los videos con restricción de edad.</string>
+    <string name="youtube_disconnect">Desconectar</string>
 </resources>

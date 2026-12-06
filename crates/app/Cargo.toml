@@ -66,10 +66,19 @@ serde_json.workspace = true
 image.workspace = true
 souvlaki.workspace = true
 rfd.workspace = true
+# Sesión de YouTube cifrada: la clave vive en el llavero del sistema.
+chacha20poly1305 = "0.10"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+keyring = { version = "3", default-features = false, features = ["async-secret-service", "tokio", "crypto-rust"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+keyring = { version = "3", default-features = false, features = ["apple-native"] }
 
 # Ícono en la bandeja de Windows (cerrar con la X deja Surco ahí).
 [target.'cfg(windows)'.dependencies]
 tray-icon = { version = "0.24", default-features = false }
+keyring = { version = "3", default-features = false, features = ["windows-native"] }
 
 [target.'cfg(windows)'.build-dependencies]
 winresource = "0.1"

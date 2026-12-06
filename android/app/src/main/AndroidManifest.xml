@@ -40,6 +40,11 @@
             </intent-filter>
         </activity>
 
+        <!-- Login con Google (opcional) para videos con restricción de edad. -->
+        <activity
+            android:name=".YoutubeLoginActivity"
+            android:exported="false" />
+
         <service
             android:name=".playback.PlaybackService"
             android:exported="true"

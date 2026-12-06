@@ -29,6 +29,8 @@ final class AppModel {
     private(set) var codeSentTo: String?
     private(set) var accountBusy = false
     private(set) var syncing = false
+    /// Cuenta de Google para los videos con restricción de edad (opcional).
+    private(set) var youtubeConnected = false
     @ObservationIgnored private var syncLoop: Task<Void, Never>?
     /// Aviso corto abajo de la pantalla.
     var notice: String?
@@ -44,6 +46,10 @@ final class AppModel {
             .appendingPathComponent("data", isDirectory: true)
         do {
             let core = try Core(dataDir: dir.path)
+            core.setYoutubeBridge(bridge: IosYoutubeBridge())
+            if let cookies = YoutubeSession.load() {
+                _ = core.setYoutubeSession(cookies: cookies)
+            }
             self.core = core
             player = Player(core: core)
             startupError = nil
@@ -59,6 +65,20 @@ final class AppModel {
         loadSettings()
         reload()
         accountEmail = core?.accountEmail()
+        youtubeConnected = core?.youtubeSignedIn() ?? false
+    }
+
+    // MARK: Cuenta de Google (videos +18)
+
+    func youtubeSignedIn(_ cookies: String) {
+        YoutubeSession.save(cookies)
+        youtubeConnected = core?.setYoutubeSession(cookies: cookies) ?? false
+    }
+
+    func youtubeSignOut() {
+        YoutubeSession.clear()
+        _ = core?.setYoutubeSession(cookies: nil)
+        youtubeConnected = false
     }
 
     // MARK: Biblioteca

@@ -251,6 +251,18 @@ Con la cuenta abierta, Surco sube solo tus playlists (y las favoritas), los vide
 
 **Cerrar sesión** deja tus datos en el equipo. **Borrar mis datos de la nube** borra la cuenta y todo lo guardado allá. Lo que está en tu computadora queda igual.
 
+### Videos con restricción de edad
+
+Algunas canciones solo están en YouTube como videos con restricción de edad, y YouTube los da únicamente a una cuenta de Google mayor de edad. En la computadora podés conectar tu cuenta de Google en **Ajustes > Cuenta > YouTube: videos con restricción de edad**. Es opcional y es tu cuenta de Google, no la de Surco.
+
+Tocá **Entrar con Google**. Si ya tenés YouTube abierto con tu cuenta en el navegador, Surco se conecta al toque. Si no, se abre la página de Google: entrá con tu cuenta y Surco se conecta solo (en macOS, tocá **Ya entré**). Surco lee la sesión del navegador cada vez que la necesita y no guarda nada.
+
+En Windows, Chrome y Edge no dejan que otras apps lean la sesión: usá Firefox, o exportá las cookies de youtube.com a un archivo `cookies.txt` con una extensión del navegador (en una ventana privada, y cerrala después) y cargalo con **Cargar cookies.txt**. Ese archivo se guarda cifrado, y la clave queda en el llavero del sistema.
+
+Surco usa la cuenta solo para los videos que YouTube no da sin ella. **Aviso:** Google a veces bloquea o pide verificar las cuentas que se usan desde apps que no son suyas. Si te preocupa, usá una cuenta secundaria mayor de edad.
+
+En el teléfono, en **Ajustes > YouTube: videos con restricción de edad**, tocá **Entrar con Google** y entrá con tu cuenta en la página de Google que se abre. La sesión queda guardada en el almacenamiento seguro del teléfono (Keystore en Android, Llavero en iPhone). La primera canción con restricción de edad tarda unos segundos más: Surco tiene que preparar el reproductor de YouTube. En Android hace falta Android System WebView actualizado.
+
 ### Compartir una playlist
 
 Cualquier playlist se puede compartir con un link. En la computadora, tocá el ícono de compartir arriba de la playlist (o clic derecho sobre ella > **Compartir link**) y el link queda copiado. En el teléfono, el mismo ícono (o el menú **⋯** en iPhone) abre el menú de compartir del sistema. Compartir pide la cuenta, para que el link sea tuyo: si después cambiás la playlist y la volvés a compartir, el link es el mismo y muestra la versión nueva.
@@ -343,6 +355,9 @@ Hacé clic en **Descargar yt-dlp**. Si falla, instalalo a mano siguiendo las [in
 
 **Una canción suena en vivo, como cover o es otra canción**
 Usá **Cambiar video** y elegí la correcta (ver [Si suena la versión equivocada](#si-suena-la-versión-equivocada)).
+
+**"Este video tiene restricción de edad"**
+Probá primero con **Cambiar video**: a veces hay otra versión sin restricción. Si no, conectá tu cuenta de Google (ver [Videos con restricción de edad](#videos-con-restricción-de-edad)). Si ya está conectada y sigue el aviso, YouTube no confirmó la edad de esa cuenta (en algunos países pide verificarla en youtube.com).
 
 **De una playlist de Spotify solo se importaron 100 canciones**
 Pasa si Spotify no respondió a la lectura completa. Esperá un rato y volvé a importarla (pegá el mismo link). Si sigue igual, importala como CSV desde [Exportify](https://exportify.net).

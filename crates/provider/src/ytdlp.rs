@@ -302,7 +302,20 @@ impl YtDlp {
         client: Option<&str>,
         timeout: Duration,
     ) -> Result<StreamInfo> {
+        self.stream_info_extra(video, client, &[], timeout).await
+    }
+
+    /// Como [`stream_info_with`](Self::stream_info_with), con argumentos
+    /// extra para yt-dlp (la sesión de YouTube, ver [`crate::login`]).
+    pub(crate) async fn stream_info_extra(
+        &self,
+        video: &str,
+        client: Option<&str>,
+        extra: &[String],
+        timeout: Duration,
+    ) -> Result<StreamInfo> {
         let mut args = js_runtime_args(search_path().as_deref());
+        args.extend(extra.iter().cloned());
         if let Some(c) = client {
             args.push("--extractor-args".into());
             args.push(format!("youtube:player_client={c}"));
@@ -340,12 +353,23 @@ impl YtDlp {
     /// archivo. Es el plan B cuando YouTube rechaza (403) la URL al bajarla
     /// nosotros: yt-dlp sabe pedirla con todo lo que el cliente necesita.
     pub async fn download_audio(&self, video: &str, dir: &Path) -> Result<PathBuf> {
+        self.download_audio_extra(video, dir, &[]).await
+    }
+
+    /// Como [`download_audio`](Self::download_audio), con argumentos extra.
+    pub(crate) async fn download_audio_extra(
+        &self,
+        video: &str,
+        dir: &Path,
+        extra: &[String],
+    ) -> Result<PathBuf> {
         if !crate::is_video_id(video) {
             return Err(Error::Parse(format!("ID de video inválido: {video}")));
         }
         tokio::fs::create_dir_all(dir).await?;
         let template = dir.join(format!("{video}.ytdlp.%(ext)s"));
-        let js = js_runtime_args(search_path().as_deref());
+        let mut js = js_runtime_args(search_path().as_deref());
+        js.extend(extra.iter().cloned());
         let out = self
             .run(
                 js.iter().map(String::as_str).chain([
@@ -379,6 +403,37 @@ impl YtDlp {
             )));
         }
         Ok(path)
+    }
+
+    /// ¿Hay una sesión de YouTube abierta en `browser`? Le pide a yt-dlp
+    /// que lea las cookies del navegador y las copie a un archivo temporal
+    /// en `dir` (privado), mira si hay sesión y lo borra enseguida. Hace una
+    /// búsqueda mínima porque yt-dlp solo guarda las cookies al terminar
+    /// algo.
+    pub async fn browser_has_login(&self, browser: &str, dir: &Path) -> Result<bool> {
+        let jar = crate::login::temp_jar(dir)?;
+        let jar_arg = jar.to_string_lossy().into_owned();
+        let out = self
+            .run(
+                [
+                    "--cookies-from-browser",
+                    browser,
+                    "--cookies",
+                    &jar_arg,
+                    "--flat-playlist",
+                    "--skip-download",
+                    "--no-warnings",
+                    "--print",
+                    "id",
+                    "ytsearch1:surco",
+                ],
+                RESOLVE_TIMEOUT,
+            )
+            .await;
+        let text = tokio::fs::read_to_string(&jar).await;
+        let _ = tokio::fs::remove_file(&jar).await;
+        out?;
+        Ok(text.is_ok_and(|t| crate::login::is_logged_in(&t)))
     }
 
     /// Busca en YouTube (`ytsearch{n}:{query}`) sin resolver cada video
@@ -532,6 +587,9 @@ impl YtDlp {
                 .unwrap_or("sin detalle")
                 .trim()
                 .to_owned();
+            if crate::login::is_age_gate(&stderr) {
+                return Err(Error::AgeRestricted(msg));
+            }
             if is_bot_check(&stderr) {
                 return Err(Error::BotCheck(msg));
             }

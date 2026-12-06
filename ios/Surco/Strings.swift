@@ -182,6 +182,12 @@ let stringsEs: [String: String] = [
     "update_download": "Descargar Surco %@",
     "version": "Surco %@",
     "your_playlists": "Tus playlists",
+    "youtube_connected": "Conectada. Surco usa tu cuenta de Google solo para los videos con restricción de edad.",
+    "youtube_disconnect": "Desconectar",
+    "youtube_intro": "Opcional. Algunas canciones solo están en videos con restricción de edad, y YouTube los da únicamente a una cuenta de Google mayor de edad. Es tu cuenta de Google, no la de Surco.",
+    "youtube_sign_in": "Entrar con Google",
+    "youtube_title": "YouTube: videos con restricción de edad",
+    "youtube_warning": "Aviso: Google a veces bloquea o pide verificar las cuentas que se usan desde apps que no son suyas. Si te preocupa, usá una cuenta secundaria (mayor de edad).",
 ]
 
 let stringsEn: [String: String] = [
@@ -366,4 +372,10 @@ let stringsEn: [String: String] = [
     "update_download": "Download Surco %@",
     "version": "Surco %@",
     "your_playlists": "Your playlists",
+    "youtube_connected": "Connected. Surco uses your Google account only for age-restricted videos.",
+    "youtube_disconnect": "Disconnect",
+    "youtube_intro": "Optional. Some songs are only in age-restricted videos, and YouTube only plays those for an adult Google account. This is your Google account, not your Surco account.",
+    "youtube_sign_in": "Sign in with Google",
+    "youtube_title": "YouTube: age-restricted videos",
+    "youtube_warning": "Heads up: Google sometimes blocks or asks to verify accounts used from apps that aren't its own. If that worries you, use a secondary (adult) account.",
 ]

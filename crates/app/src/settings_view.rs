@@ -400,6 +400,13 @@ impl Surco {
             "cuenta account sincronizar sync nube cloud mail email celular phone otros equipos devices",
             self.view_account(),
         );
+        push(
+            Tab::Account,
+            true,
+            tr!("YouTube: videos con restricción de edad", "YouTube: age-restricted videos"),
+            "youtube google cuenta account edad age restriccion restricted +18 cookies navegador browser login sesion session",
+            self.view_youtube(),
+        );
 
         // Acerca de.
         push(
