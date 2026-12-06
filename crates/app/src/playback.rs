@@ -466,7 +466,19 @@ impl Surco {
 
     /// Aviso discreto y a la siguiente, salvo que ya fallaron varias seguidas
     /// (por ejemplo, YouTube bloqueó la red): ahí frena.
-    fn skip_after_failure(&mut self, error: String) -> Task<Message> {
+    /// Sin internet no tiene sentido pasar por toda la cola: frena enseguida
+    /// con un aviso corto.
+    fn skip_after_failure(&mut self, raw: String) -> Task<Message> {
+        tracing::warn!(error = %raw, "no se pudo reproducir");
+        if crate::errors::offline(&raw) {
+            self.failures_in_a_row = 0;
+            self.notice = Some(Notice {
+                error: true,
+                text: crate::errors::short(&raw),
+            });
+            return self.finish();
+        }
+        let error = crate::errors::short(&raw);
         self.failures_in_a_row += 1;
         let title = self
             .now_track()

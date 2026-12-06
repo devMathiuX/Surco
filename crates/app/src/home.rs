@@ -683,8 +683,9 @@ impl Surco {
                 .into(),
             YtDlpState::Failed(e) => row![
                 text(trf!(
-                    "No se pudo descargar yt-dlp: {e}",
-                    "Couldn't download yt-dlp: {e}"
+                    "No se pudo descargar yt-dlp: {}",
+                    "Couldn't download yt-dlp: {}",
+                    crate::errors::short(e)
                 ))
                 .size(theme::SIZE_S)
                 .style(theme::error_text)
@@ -738,8 +739,9 @@ impl Surco {
             .into(),
             DenoState::Failed(e) => row![
                 text(trf!(
-                    "No se pudo instalar deno: {e}",
-                    "Couldn't install deno: {e}"
+                    "No se pudo instalar deno: {}",
+                    "Couldn't install deno: {}",
+                    crate::errors::short(e)
                 ))
                 .size(theme::SIZE_S)
                 .style(theme::error_text)

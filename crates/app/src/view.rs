@@ -811,7 +811,7 @@ impl Surco {
                     text(tr!("sin match", "no match"))
                         .size(theme::SIZE_S)
                         .style(theme::error_text),
-                    container(text(e).size(theme::SIZE_S))
+                    container(text(crate::errors::short(e)).size(theme::SIZE_S))
                         .padding(8)
                         .max_width(360)
                         .style(theme::surface),

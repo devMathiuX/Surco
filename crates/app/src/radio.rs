@@ -86,9 +86,9 @@ impl Surco {
             Err(e) => {
                 self.notice = Some(Notice {
                     error: true,
-                    text: trf!(
-                        "No se pudo armar la radio: {e}",
-                        "Couldn't build the radio: {e}"
+                    text: crate::errors::notice(
+                        tr!("No se pudo armar la radio", "Couldn't build the radio"),
+                        &e,
                     ),
                 });
                 return if waited {

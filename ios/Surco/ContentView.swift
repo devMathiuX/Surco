@@ -79,7 +79,10 @@ struct NoticeView: View {
 
     var body: some View {
         if let text = model.notice {
-            Text(text)
+            HStack(spacing: 8) {
+                if let icon = errorIcon(text) { Image(systemName: icon) }
+                Text(text)
+            }
                 .font(.subheadline)
                 .foregroundStyle(p.text)
                 .padding(.horizontal, 16)

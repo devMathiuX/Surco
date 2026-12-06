@@ -362,11 +362,11 @@ final class Player {
         let playerItem = prepared ?? makeItem(video: video)
         statusObserver = playerItem.observe(\.status) { [weak self] observed, _ in
             let failed = observed.status == .failed
-            let message = AudioLoader.lastError ?? observed.error.map { "\($0)" }
+            let text = AudioLoader.lastError ?? observed.error.map { message($0) }
             let ready = observed.status == .readyToPlay
             Task { @MainActor in
                 guard let self else { return }
-                if failed { self.error = message ?? "No se pudo reproducir" }
+                if failed { self.error = text ?? tr("error_play") }
                 if ready, self.pendingSeek > 0, self.player.currentItem === observed {
                     self.player.seek(to: CMTime(seconds: self.pendingSeek, preferredTimescale: 600))
                     self.pendingSeek = 0

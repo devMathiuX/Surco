@@ -108,7 +108,7 @@ impl Surco {
                 Row::Downloading => text(tr!("Descargando…", "Downloading…"))
                     .size(theme::SIZE_S)
                     .into(),
-                Row::Failed(e) => text(trf!("Falló: {e}", "Failed: {e}"))
+                Row::Failed(e) => text(trf!("Falló: {}", "Failed: {}", crate::errors::short(&e)))
                     .size(theme::SIZE_S)
                     .style(theme::error_text)
                     .into(),

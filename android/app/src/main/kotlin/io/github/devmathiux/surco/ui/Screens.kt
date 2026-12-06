@@ -113,7 +113,7 @@ fun SurcoScreen(vm: SurcoViewModel, player: PlayerConnection, initialLink: Strin
                 }
             },
             snackbarHost = {
-                val notice = vm.notice ?: player.error?.let { stringResource(R.string.play_failed, it) }
+                val notice = vm.notice ?: player.error
                 if (notice != null) {
                     LaunchedEffect(notice) {
                         kotlinx.coroutines.delay(if (player.error != null) 10_000 else 4_000)
@@ -127,7 +127,16 @@ fun SurcoScreen(vm: SurcoViewModel, player: PlayerConnection, initialLink: Strin
                         action = {
                             TextButton(onClick = { vm.dismissNotice(); player.dismissError() }) { Text(stringResource(R.string.ok)) }
                         },
-                    ) { Text(notice) }
+                    ) {
+                        val icon = errorIcon(notice)
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            if (icon != null) {
+                                Icon(icon, contentDescription = null, tint = P.textSecondary, modifier = Modifier.size(20.dp))
+                                Spacer(Modifier.width(10.dp))
+                            }
+                            Text(notice)
+                        }
+                    }
                 }
             },
         ) { padding ->

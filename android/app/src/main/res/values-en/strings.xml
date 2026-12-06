@@ -21,6 +21,12 @@
     <string name="share_link">Share link</string>
     <string name="share_needs_account">Sharing a playlist needs an account (Settings › Account). Opening a link doesn\'t.</string>
     <string name="share_failed">Couldn\'t share</string>
+    <string name="error_offline">No internet connection</string>
+    <string name="error_timeout">The connection is too slow. Try again.</string>
+    <string name="error_blocked">YouTube blocked the request. Try again later.</string>
+    <string name="error_server">The service isn\'t responding. Try again later.</string>
+    <string name="error_generic">Something went wrong. Try again.</string>
+    <string name="error_play">Couldn\'t play</string>
     <string name="share_text">Listen to “%1$s” on Surco: %2$s</string>
     <string name="library_empty">No playlists yet. Paste a Spotify or YouTube playlist link, or share it to Surco from those apps.</string>
     <plurals name="songs">

@@ -45,7 +45,7 @@ struct PlayerView: View {
                     progress
                     controls
                     if let error = player.error {
-                        Text(error).font(.footnote).foregroundStyle(.red).multilineTextAlignment(.center)
+                        ErrorNote(text: error)
                     }
                     SleepLabel(player: player)
                     HStack {

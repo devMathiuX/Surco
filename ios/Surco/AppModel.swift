@@ -107,7 +107,7 @@ final class AppModel {
                 ?? trf("imported", result.playlist.name, Int(result.playlist.trackCount))
             return result.playlist
         } catch {
-            notice = "\(tr("import_failed")): \(message(error))"
+            notice = message(error, context: tr("import_failed"))
             return nil
         }
     }
@@ -122,7 +122,7 @@ final class AppModel {
         do {
             return URL(string: try await core.sharePlaylist(id: id))
         } catch {
-            notice = "\(tr("share_failed")): \(message(error))"
+            notice = message(error, context: tr("share_failed"))
             return nil
         }
     }
@@ -296,14 +296,14 @@ final class AppModel {
         guard syncLoop == nil else { return }
         syncLoop = Task { [weak self] in
             var sincePull = 0.0
-            await self?.syncNow()
+            await self?.syncNow(quiet: true)
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(15))
                 sincePull += 15
                 guard let self, self.accountEmail != nil else { continue }
                 if (self.core?.hasPendingChanges() ?? false) || sincePull >= 300 {
                     sincePull = 0
-                    await self.syncNow()
+                    await self.syncNow(quiet: true)
                 }
             }
         }
@@ -314,7 +314,10 @@ final class AppModel {
         syncLoop = nil
     }
 
-    func syncNow() async {
+    /// `quiet`: la sincronización de fondo. Sin internet no avisa nada (ya
+    /// se intenta de nuevo sola); los avisos quedan para cuando la pide el
+    /// usuario.
+    func syncNow(quiet: Bool = false) async {
         guard let core, accountEmail != nil, !syncing else { return }
         syncing = true
         defer { syncing = false }
@@ -328,7 +331,9 @@ final class AppModel {
             accountEmail = nil
             notice = m
         } catch {
-            notice = message(error)
+            let text = message(error)
+            if quiet && [tr("error_offline"), tr("error_timeout")].contains(text) { return }
+            notice = text
         }
     }
 
@@ -379,15 +384,4 @@ final class AppModel {
     }
 
     func version() -> String { core?.version() ?? "" }
-}
-
-/// El mensaje de un error del núcleo, sin el nombre del tipo.
-func message(_ error: Error) -> String {
-    if let e = error as? SurcoError {
-        switch e {
-        case .Invalid(let m), .Network(let m), .Storage(let m), .SignedOut(let m), .Paused(let m):
-            return m
-        }
-    }
-    return error.localizedDescription
 }

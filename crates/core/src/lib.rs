@@ -2,6 +2,8 @@
 //!
 //! Este crate no hace I/O: solo define datos y contratos.
 
+pub mod errors;
+
 use serde::{Deserialize, Serialize};
 
 /// Una canción tal como la describe la fuente de la playlist (Spotify, CSV…).

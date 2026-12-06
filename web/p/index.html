@@ -111,13 +111,15 @@ li .d { color: var(--muted); font-size: 14px; font-variant-numeric: tabular-nums
     copied: "Link copied", songs: n => n === 1 ? "1 song" : `${n} songs`,
     hint: 'On a computer: in Surco, go to <b>Import</b> and paste the link. Don\'t have Surco? <a href="../#descargar">Download it free</a>.',
     missing: "This link doesn't exist", missingSub: "It may have stopped being shared.", error: "Couldn't load the playlist",
-    errorSub: "Check your connection and try again.", more: n => `and ${n} more`, title: "Shared playlist · Surco",
+    errorSub: "Something went wrong. Try again in a moment.", offline: "No internet connection",
+    offlineSub: "Connect and reload the page.", more: n => `and ${n} more`, title: "Shared playlist · Surco",
   } : {
     loading: "Cargando la playlist…", kicker: "Playlist compartida", open: "Abrir en Surco", copy: "Copiar link",
     copied: "Link copiado", songs: n => n === 1 ? "1 canción" : `${n} canciones`,
     hint: '¿En la compu? En Surco andá a <b>Importar</b> y pegá el link. ¿No tenés Surco? <a href="../#descargar">Bajalo gratis</a>.',
     missing: "Este link no existe", missingSub: "Puede que se haya dejado de compartir.", error: "No se pudo cargar la playlist",
-    errorSub: "Revisá la conexión y probá de nuevo.", more: n => `y ${n} más`, title: "Playlist compartida · Surco",
+    errorSub: "Algo salió mal. Probá de nuevo en un rato.", offline: "Sin conexión a internet",
+    offlineSub: "Conectate y recargá la página.", more: n => `y ${n} más`, title: "Playlist compartida · Surco",
   };
   if (en) document.documentElement.lang = "en";
   document.title = T.title;
@@ -196,7 +198,11 @@ li .d { color: var(--muted); font-size: 14px; font-variant-numeric: tabular-nums
   })
     .then(r => r.ok ? r.json() : Promise.reject(r.status))
     .then(data => data ? render(data) : state(T.missing, T.missingSub))
-    .catch(() => state(T.error, T.errorSub));
+    // fetch rechaza con TypeError cuando no llega al servidor (sin
+    // internet); con un número, el servidor contestó un error.
+    .catch(e => e instanceof TypeError || navigator.onLine === false
+      ? state(T.offline, T.offlineSub)
+      : state(T.error, T.errorSub));
 })();
 </script>
 </body>
