@@ -255,8 +255,7 @@ Con la cuenta abierta, Surco sube solo tus playlists (y las favoritas), los vide
 
 Algunas canciones solo están en YouTube como videos con restricción de edad, y YouTube los da únicamente a una cuenta de Google mayor de edad. En la computadora podés conectar tu cuenta de Google en **Ajustes > Cuenta > YouTube: videos con restricción de edad**. Es opcional y es tu cuenta de Google, no la de Surco.
 
-1. Abrí youtube.com en tu navegador y entrá con tu cuenta de Google.
-2. En Surco, tocá el botón de ese navegador. Surco lee la sesión del navegador cada vez que la necesita y no guarda nada.
+Tocá **Entrar con Google**. Si ya tenés YouTube abierto con tu cuenta en el navegador, Surco se conecta al toque. Si no, se abre la página de Google: entrá con tu cuenta y Surco se conecta solo (en macOS, tocá **Ya entré**). Surco lee la sesión del navegador cada vez que la necesita y no guarda nada.
 
 En Windows, Chrome y Edge no dejan que otras apps lean la sesión: usá Firefox, o exportá las cookies de youtube.com a un archivo `cookies.txt` con una extensión del navegador (en una ventana privada, y cerrala después) y cargalo con **Cargar cookies.txt**. Ese archivo se guarda cifrado, y la clave queda en el llavero del sistema.
 

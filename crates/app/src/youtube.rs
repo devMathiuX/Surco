@@ -63,13 +63,29 @@ fn browser_label(b: &str) -> &'static str {
     }
 }
 
+/// Página de Google para entrar a YouTube (vuelve a youtube.com).
+const SIGN_IN_URL: &str =
+    "https://accounts.google.com/ServiceLogin?service=youtube&continue=https%3A%2F%2Fwww.youtube.com%2F";
+/// Cada cuánto se vuelve a mirar si ya entró, con el navegador abierto.
+const POLL_EVERY: std::time::Duration = std::time::Duration::from_secs(4);
+/// Volver a mirar solo (en macOS no: ver `Scanned`).
+const AUTO_POLL: bool = !cfg!(target_os = "macos");
+/// Hasta cuándo se espera que entre.
+const POLL_FOR: std::time::Duration = std::time::Duration::from_secs(5 * 60);
+
 #[derive(Debug, Clone)]
 pub enum YouTubeMsg {
     /// Se leyó la sesión guardada al abrir.
     Loaded(Result<Option<Login>, String>),
-    UseBrowser(&'static str),
-    /// `Ok(true)`: el navegador tiene una sesión de YouTube abierta.
-    Checked(&'static str, Result<bool, String>),
+    /// "Entrar con Google".
+    SignIn,
+    /// Resultado de buscar la sesión en los navegadores (`u64`: qué
+    /// búsqueda): el primero con sesión, si hay.
+    Scanned(u64, Option<&'static str>),
+    /// Volver a buscar mientras se espera que entre en el navegador.
+    Poll(u64),
+    /// Dejar de esperar.
+    Cancel,
     PickFile,
     /// La sesión del `cookies.txt`, ya guardada cifrada.
     FileSaved(Result<Option<String>, String>),
@@ -81,6 +97,42 @@ pub struct YouTube {
     login: Option<Login>,
     busy: bool,
     error: Option<String>,
+    /// Se abrió la página de Google y se espera que entre (hasta cuándo).
+    waiting: Option<std::time::Instant>,
+    /// Sube con cada "Entrar con Google" o "Cancelar": las búsquedas viejas
+    /// no cuentan.
+    scan_gen: u64,
+}
+
+/// Busca en todos los navegadores a la vez cuál tiene una sesión de
+/// YouTube abierta (el primero de [`BROWSERS`] que la tenga).
+async fn scan(
+    provider: std::sync::Arc<surco_provider::Provider>,
+    dir: PathBuf,
+) -> Option<&'static str> {
+    let mut set = tokio::task::JoinSet::new();
+    for (i, &b) in BROWSERS.iter().enumerate() {
+        let p = std::sync::Arc::clone(&provider);
+        let dir = dir.join(b);
+        set.spawn(async move {
+            let found = match p.ytdlp().browser_has_login(b, &dir).await {
+                Ok(found) => found,
+                Err(e) => {
+                    // Lo normal si ese navegador no está instalado.
+                    tracing::debug!(error = %e, browser = b, "leer la sesión del navegador");
+                    false
+                }
+            };
+            (i, found)
+        });
+    }
+    let mut best: Option<usize> = None;
+    while let Some(r) = set.join_next().await {
+        if let Ok((i, true)) = r {
+            best = Some(best.map_or(i, |b| b.min(i)));
+        }
+    }
+    best.map(|i| BROWSERS[i])
 }
 
 /// Clave del archivo cifrado, leída del llavero una vez.
@@ -281,7 +333,7 @@ impl Surco {
                     .into(),
                 );
             }
-            YouTubeMsg::UseBrowser(browser) => {
+            YouTubeMsg::SignIn => {
                 let Some(p) = self.provider.clone() else {
                     y.error = Some(
                         tr!(
@@ -297,42 +349,74 @@ impl Surco {
                 };
                 y.busy = true;
                 y.error = None;
-                return Task::perform(
-                    async move {
-                        p.ytdlp()
-                            .browser_has_login(browser, &dir)
-                            .await
-                            .map_err(|e| e.to_string())
-                    },
-                    move |r| Message::YouTube(YouTubeMsg::Checked(browser, r)),
-                );
+                y.waiting = None;
+                y.scan_gen += 1;
+                let gen = y.scan_gen;
+                return Task::perform(scan(p, dir), move |found| {
+                    Message::YouTube(YouTubeMsg::Scanned(gen, found))
+                });
             }
-            YouTubeMsg::Checked(browser, result) => {
+            YouTubeMsg::Poll(gen) if gen == y.scan_gen && y.waiting.is_some() => {
+                let (Some(p), Some(dir)) = (self.provider.clone(), temp_dir()) else {
+                    return Task::none();
+                };
+                return Task::perform(scan(p, dir), move |found| {
+                    Message::YouTube(YouTubeMsg::Scanned(gen, found))
+                });
+            }
+            YouTubeMsg::Poll(_) => {}
+            YouTubeMsg::Scanned(gen, _) if gen != y.scan_gen => {}
+            YouTubeMsg::Scanned(_, Some(browser)) => {
                 y.busy = false;
-                let name = browser_label(browser);
-                match result {
-                    Ok(true) => {
-                        y.login = Some(Login::Browser(browser.to_owned()));
-                        y.error = None;
-                        self.save_setting(SETTING, &format!("{BROWSER_PREFIX}{browser}"));
-                        // Si antes había un archivo, ya no hace falta.
-                        std::thread::spawn(forget_file_only);
-                        self.apply_youtube_login();
+                y.waiting = None;
+                y.login = Some(Login::Browser(browser.to_owned()));
+                y.error = None;
+                self.save_setting(SETTING, &format!("{BROWSER_PREFIX}{browser}"));
+                // Si antes había un archivo, ya no hace falta.
+                std::thread::spawn(forget_file_only);
+                self.apply_youtube_login();
+            }
+            YouTubeMsg::Scanned(gen, None) => {
+                y.busy = false;
+                let now = std::time::Instant::now();
+                match y.waiting {
+                    // Primera búsqueda sin sesión: abrir la página de Google
+                    // y esperar a que entre.
+                    None => {
+                        crate::updater::open_in_browser(SIGN_IN_URL);
+                        y.waiting = Some(now + POLL_FOR);
                     }
-                    Ok(false) => {
-                        y.error = Some(trf!(
-                            "En {name} no hay una sesión de YouTube abierta. Entrá a youtube.com con tu cuenta de Google y probá de nuevo.",
-                            "There's no YouTube session in {name}. Sign in at youtube.com with your Google account and try again.",
-                        ));
+                    Some(until) if now >= until => {
+                        y.waiting = None;
+                        y.error = Some(if cfg!(windows) {
+                            tr!(
+                                "No encontramos la sesión. En Windows, Surco solo puede leerla de Firefox: entrá a youtube.com en Firefox y probá de nuevo, o cargá un cookies.txt.",
+                                "Couldn't find the session. On Windows, Surco can only read it from Firefox: sign in at youtube.com in Firefox and try again, or load a cookies.txt."
+                            )
+                        } else {
+                            tr!(
+                                "No encontramos la sesión. Entrá a youtube.com con tu cuenta de Google y probá de nuevo.",
+                                "Couldn't find the session. Sign in at youtube.com with your Google account and try again."
+                            )
+                        }
+                        .into());
+                        return Task::none();
                     }
-                    Err(e) => {
-                        tracing::warn!(error = %e, browser, "leer la sesión del navegador");
-                        y.error = Some(trf!(
-                            "No se pudo leer la sesión de {name}. Si está abierto, cerralo y probá de nuevo.",
-                            "Couldn't read the session from {name}. If it's open, close it and try again.",
-                        ));
-                    }
+                    Some(_) => {}
                 }
+                // En macOS, leer la sesión de Chrome y compañía pide permiso
+                // al Llavero cada vez: se vuelve a mirar solo con "Ya entré".
+                if !AUTO_POLL {
+                    return Task::none();
+                }
+                return Task::perform(tokio::time::sleep(POLL_EVERY), move |()| {
+                    Message::YouTube(YouTubeMsg::Poll(gen))
+                });
+            }
+            YouTubeMsg::Cancel => {
+                y.scan_gen += 1;
+                y.waiting = None;
+                y.busy = false;
             }
             YouTubeMsg::PickFile => {
                 y.error = None;
@@ -447,42 +531,60 @@ impl Surco {
             )
             .into(),
         );
-        let browsers = row(BROWSERS.iter().map(|&b| {
-            button(text(browser_label(b)).size(theme::SIZE_S))
-                .on_press_maybe((!y.busy).then_some(msg(YouTubeMsg::UseBrowser(b))))
-                .padding([7, 14])
-                .style(theme::primary_button)
-                .into()
-        }))
-        .spacing(8)
-        .align_y(Alignment::Center);
-        let step1 = small(
-            tr!(
-                "1. Abrí youtube.com en tu navegador y entrá con tu cuenta de Google.\n2. Elegí ese navegador:",
-                "1. Open youtube.com in your browser and sign in with your Google account.\n2. Pick that browser:"
+        let action: Element<'_, Message> = if y.waiting.is_some() {
+            column![
+                text(tr!(
+                    "Entrá con tu cuenta de Google en el navegador que se abrió. Surco se conecta cuando termines.",
+                    "Sign in with your Google account in the browser that just opened. Surco connects when you're done."
+                ))
+                .size(theme::SIZE_M),
+                row![]
+                    .push((!AUTO_POLL).then(|| {
+                        button(text(tr!("Ya entré", "I'm signed in")).size(theme::SIZE_S))
+                            .on_press(msg(YouTubeMsg::Poll(y.scan_gen)))
+                            .padding([7, 14])
+                            .style(theme::primary_button)
+                    }))
+                    .push(
+                        button(text(tr!("Cancelar", "Cancel")).size(theme::SIZE_S))
+                            .on_press(msg(YouTubeMsg::Cancel))
+                            .padding([7, 14])
+                            .style(theme::ghost_button)
+                    )
+                    .spacing(10),
+            ]
+            .spacing(10)
+            .into()
+        } else {
+            row![
+                button(text(tr!("Entrar con Google", "Sign in with Google")).size(theme::SIZE_S))
+                    .on_press_maybe((!y.busy).then_some(msg(YouTubeMsg::SignIn)))
+                    .padding([7, 14])
+                    .style(theme::primary_button),
+            ]
+            .push(
+                y.busy
+                    .then(|| small(tr!("Buscando tu sesión…", "Looking for your session…").into())),
             )
-            .into(),
-        );
-        let checking = y
-            .busy
-            .then(|| small(tr!("Buscando la sesión…", "Looking for the session…").into()));
+            .spacing(12)
+            .align_y(Alignment::Center)
+            .into()
+        };
         let other = small(
             if cfg!(windows) {
                 tr!(
-                    "¿Usás Chrome o Edge? En Windows no dejan que otras apps lean la sesión. Exportá las cookies de youtube.com a un cookies.txt con una extensión (en una ventana privada, y cerrala después) y cargalo:",
-                    "Using Chrome or Edge? On Windows they don't let other apps read the session. Export the youtube.com cookies to a cookies.txt with an extension (in a private window, then close it) and load it:"
+                    "En Windows, Surco lee la sesión solo de Firefox (Chrome y Edge no lo dejan). Si usás otro, exportá las cookies de youtube.com a un cookies.txt con una extensión (en una ventana privada, y cerrala después) y cargalo:",
+                    "On Windows, Surco can only read the session from Firefox (Chrome and Edge don't allow it). If you use another, export the youtube.com cookies to a cookies.txt with an extension (in a private window, then close it) and load it:"
                 )
             } else {
                 tr!(
-                    "¿Otro navegador? Exportá las cookies de youtube.com a un cookies.txt con una extensión (en una ventana privada, y cerrala después) y cargalo:",
-                    "Another browser? Export the youtube.com cookies to a cookies.txt with an extension (in a private window, then close it) and load it:"
+                    "¿No funciona con tu navegador? Exportá las cookies de youtube.com a un cookies.txt con una extensión (en una ventana privada, y cerrala después) y cargalo:",
+                    "Doesn't work with your browser? Export the youtube.com cookies to a cookies.txt with an extension (in a private window, then close it) and load it:"
                 )
             }
             .into(),
         );
-        column![intro, warning, step1, browsers,]
-            .push(checking)
-            .push(other)
+        column![intro, warning, action, other]
             .push(column![button(
                 text(tr!("Cargar cookies.txt…", "Load cookies.txt…")).size(theme::SIZE_S)
             )
