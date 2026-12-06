@@ -27,7 +27,7 @@ struct SurcoApp: App {
     }
 }
 
-/// Entrada: el disco entra girando y aparece el nombre.
+/// Entrada: el logo entra creciendo y aparece el nombre.
 struct Splash: View {
     let palette: ThemePalette
     @State private var shown = false
@@ -36,11 +36,11 @@ struct Splash: View {
         ZStack {
             palette.background.ignoresSafeArea()
             VStack(spacing: 22) {
-                Vinyl(spinning: true)
+                SurcoLogo()
                     .environment(\.palette, palette)
                     .frame(width: 140, height: 140)
                     .scaleEffect(shown ? 1 : 0.4)
-                    .rotationEffect(.degrees(shown ? 0 : -180))
+                    .opacity(shown ? 1 : 0)
                 Text("Surco")
                     .font(.system(size: 38, weight: .bold, design: .rounded))
                     .foregroundStyle(palette.text)

@@ -38,7 +38,7 @@ a { color: inherit; }
 .wrap { max-width: 760px; margin: 0 auto; padding: 0 16px 64px; }
 header { display: flex; align-items: center; height: 64px; }
 .brand { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 20px; text-decoration: none; }
-.brand svg { width: 30px; height: 30px; }
+.brand img { width: 30px; height: 30px; }
 .stop-light { stop-color: #8fb0ff; } .stop-mid { stop-color: var(--accent); } .stop-dark { stop-color: #2a55c4; }
 .stroke-light { stroke: #8fb0ff; }
 
@@ -93,32 +93,8 @@ li .d { color: var(--muted); font-size: 14px; font-variant-numeric: tabular-nums
 </style>
 </head>
 <body>
-<svg width="0" height="0" style="position:absolute" aria-hidden="true">
-  <defs>
-    <linearGradient id="lg-accent" x1="76" y1="76" x2="180" y2="180" gradientUnits="userSpaceOnUse">
-      <stop offset="0" class="stop-light"/><stop offset="1" class="stop-dark"/>
-    </linearGradient>
-    <linearGradient id="lg-arm" x1="196" y1="42" x2="172" y2="95" gradientUnits="userSpaceOnUse">
-      <stop offset="0" class="stop-light"/><stop offset="1" class="stop-dark"/>
-    </linearGradient>
-    <linearGradient id="lg-groove" x1="40" y1="40" x2="216" y2="216" gradientUnits="userSpaceOnUse">
-      <stop offset="0" class="stop-light" stop-opacity=".85"/><stop offset=".5" class="stop-mid" stop-opacity=".3"/><stop offset="1" class="stop-light" stop-opacity=".85"/>
-    </linearGradient>
-    <symbol id="logo" viewBox="0 0 256 256">
-      <circle cx="128" cy="128" r="112" fill="#10131a" stroke="#283142" stroke-width="5"/>
-      <g fill="none" stroke="url(#lg-groove)" stroke-width="2">
-        <circle cx="128" cy="128" r="96"/><circle cx="128" cy="128" r="82"/><circle cx="128" cy="128" r="68"/><circle cx="128" cy="128" r="54"/>
-      </g>
-      <circle cx="128" cy="128" r="36" fill="#141820" stroke="url(#lg-accent)" stroke-width="3.5"/>
-      <circle cx="128" cy="128" r="8" fill="#10131a" stroke="url(#lg-accent)" stroke-width="3"/>
-      <path d="M196 42 L187 77 Q185.6 82.6 182.1 85.4 L172 95" fill="none" stroke="url(#lg-arm)" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>
-      <rect x="0" y="0" width="19" height="10" rx="3" transform="translate(155 96) rotate(-43)" fill="#141820" class="stroke-light" stroke-width="3"/>
-      <path d="M158 106 L153 111" class="stroke-light" stroke-width="3" stroke-linecap="round"/>
-    </symbol>
-  </defs>
-</svg>
 <div class="wrap">
-  <header><a class="brand" href="../"><svg aria-hidden="true"><use href="#logo"/></svg>Surco</a></header>
+  <header><a class="brand" href="../"><img src="../img/logo.png" alt="">Surco</a></header>
   <main id="main"><div class="state" data-t="loading">Cargando la playlist…</div></main>
 </div>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>

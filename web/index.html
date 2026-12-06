@@ -67,7 +67,7 @@ header.top {
 header.top.scrolled { border-bottom-color: var(--line); }
 .top .wrap { display: flex; align-items: center; gap: 24px; height: 64px; }
 .brand { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 20px; text-decoration: none; letter-spacing: -.01em; }
-.brand svg { width: 32px; height: 32px; }
+.brand img { width: 32px; height: 32px; }
 .top nav { display: flex; gap: 22px; margin-left: auto; }
 .top nav a { text-decoration: none; color: var(--muted); font-size: 15px; transition: color .2s; }
 .top nav a:hover { color: var(--text); }
@@ -325,24 +325,6 @@ footer .legal { max-width: 70em; margin: 0; line-height: 1.6; font-size: 13px; }
     <linearGradient id="lg-accent" x1="76" y1="76" x2="180" y2="180" gradientUnits="userSpaceOnUse">
       <stop offset="0" class="stop-light"/><stop offset="1" class="stop-dark"/>
     </linearGradient>
-    <linearGradient id="lg-arm" x1="196" y1="42" x2="172" y2="95" gradientUnits="userSpaceOnUse">
-      <stop offset="0" class="stop-light"/><stop offset="1" class="stop-dark"/>
-    </linearGradient>
-    <linearGradient id="lg-groove" x1="40" y1="40" x2="216" y2="216" gradientUnits="userSpaceOnUse">
-      <stop offset="0" class="stop-light" stop-opacity=".85"/><stop offset=".5" class="stop-mid" stop-opacity=".3"/><stop offset="1" class="stop-light" stop-opacity=".85"/>
-    </linearGradient>
-    <!-- Logo de Surco (mismo dibujo que icons::logo de la app) -->
-    <symbol id="logo" viewBox="0 0 256 256">
-      <circle cx="128" cy="128" r="112" fill="#10131a" stroke="#283142" stroke-width="5"/>
-      <g fill="none" stroke="url(#lg-groove)" stroke-width="2">
-        <circle cx="128" cy="128" r="96"/><circle cx="128" cy="128" r="82"/><circle cx="128" cy="128" r="68"/><circle cx="128" cy="128" r="54"/>
-      </g>
-      <circle cx="128" cy="128" r="36" fill="#141820" stroke="url(#lg-accent)" stroke-width="3.5"/>
-      <circle cx="128" cy="128" r="8" fill="#10131a" stroke="url(#lg-accent)" stroke-width="3"/>
-      <path d="M196 42 L187 77 Q185.6 82.6 182.1 85.4 L172 95" fill="none" stroke="url(#lg-arm)" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>
-      <rect x="0" y="0" width="19" height="10" rx="3" transform="translate(155 96) rotate(-43)" fill="#141820" class="stroke-light" stroke-width="3"/>
-      <path d="M158 106 L153 111" class="stroke-light" stroke-width="3" stroke-linecap="round"/>
-    </symbol>
     <!-- Disco grande del hero -->
     <symbol id="disc" viewBox="0 0 256 256">
       <circle cx="128" cy="128" r="124" fill="#0c0e13"/>
@@ -361,7 +343,7 @@ footer .legal { max-width: 70em; margin: 0; line-height: 1.6; font-size: 13px; }
 
 <header class="top" id="top">
   <div class="wrap">
-    <a class="brand" href="#"><svg aria-hidden="true"><use href="#logo"/></svg>Surco</a>
+    <a class="brand" href="#"><img src="img/logo.png" alt="">Surco</a>
     <nav>
       <a href="#como" data-i18n="nav.how">Cómo funciona</a>
       <a href="#funciones" data-i18n="nav.features">Funciones</a>
@@ -767,7 +749,7 @@ footer .legal { max-width: 70em; margin: 0; line-height: 1.6; font-size: 13px; }
 <footer>
   <div class="wrap">
     <div class="row">
-      <a class="brand" href="#"><svg aria-hidden="true"><use href="#logo"/></svg>Surco</a>
+      <a class="brand" href="#"><img src="img/logo.png" alt="">Surco</a>
       <div class="links">
         <a href="https://github.com/devMathiuX/Surco">GitHub</a>
         <a href="https://github.com/devMathiuX/Surco/releases" data-i18n="foot.releases">Versiones</a>

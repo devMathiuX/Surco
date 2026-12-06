@@ -560,34 +560,32 @@ pub fn waves_if<'a, Message: 'a>(playing: bool) -> Element<'a, Message> {
     }
 }
 
-/// Logo de Surco: un vinilo con surcos, etiqueta y brazo del color de
-/// acento (en degradado). Es el mismo dibujo que el ícono de la app
-/// (`packaging/icons/make_icons.py`), pero sigue al tema.
+/// Logo de Surco en vectorial: la forma negra irregular con borde, el
+/// vinilo y el brazo, con el acento del tema (el celeste del original es el
+/// acento aclarado; sin degradados en Minimal). Es el mismo dibujo que
+/// `packaging/icons/surco-logo.png`, en coordenadas de esa imagen
+/// (1024×1024), así se ve nítido en cualquier tamaño.
 struct Logo {
     accent: Color,
     /// Sin degradados (tema Minimal).
     flat: bool,
 }
 
-impl Logo {
-    /// Extremos del degradado del acento: más claro arriba a la izquierda.
-    fn gradient(&self) -> (Color, Color) {
-        let a = self.accent;
-        let light = Color {
-            r: a.r + (1.0 - a.r) * 0.35,
-            g: a.g + (1.0 - a.g) * 0.35,
-            b: a.b + (1.0 - a.b) * 0.35,
-            a: 1.0,
-        };
-        let dark = Color {
-            r: a.r * 0.8,
-            g: a.g * 0.8,
-            b: a.b * 0.8,
-            a: 1.0,
-        };
-        (light, dark)
-    }
-}
+/// Borde de la forma (línea central del trazo), en coordenadas de 1024.
+const LOGO_SHAPE: [(f32, f32); 12] = [
+    (876.0, 107.0),
+    (548.0, 214.0),
+    (490.0, 196.0),
+    (432.0, 183.0),
+    (340.0, 170.0),
+    (247.0, 172.0),
+    (157.0, 190.0),
+    (186.0, 319.0),
+    (128.0, 891.0),
+    (516.0, 895.0),
+    (879.0, 749.0),
+    (819.0, 573.0),
+];
 
 impl<Message> canvas::Program<Message> for Logo {
     type State = ();
@@ -601,119 +599,118 @@ impl<Message> canvas::Program<Message> for Logo {
         _cursor: mouse::Cursor,
     ) -> Vec<Geometry> {
         use canvas::gradient::Linear;
+        use iced::Radians;
         let mut frame = Frame::new(renderer, bounds.size());
-        // El dibujo original es de 256×256.
-        let k = bounds.width.min(bounds.height) / 256.0;
-        let p = |x: f32, y: f32| Point::new(x * k, y * k);
-        let c = p(128.0, 128.0);
-        let disc = Color::from_rgb8(0x10, 0x13, 0x1A);
-        let label = Color::from_rgb8(0x14, 0x18, 0x20);
-        let (light, dark) = self.gradient();
-        let flat = self.flat;
-        let accent = |a: f32, b: f32, x: f32, y: f32| {
-            if flat {
-                return canvas::Style::Solid(self.accent);
+        // Cuadrado de 870 alrededor de la forma (como los íconos).
+        let k = bounds.width.min(bounds.height) / 870.0;
+        let p = |x: f32, y: f32| Point::new((x - 71.5) * k, (y - 66.0) * k);
+        let c = p(512.0, 512.0);
+        let a = self.accent;
+        let light = Color {
+            r: a.r + (1.0 - a.r) * 0.35,
+            g: a.g + (1.0 - a.g) * 0.35,
+            b: a.b + (1.0 - a.b) * 0.35,
+            a: 1.0,
+        };
+        let mix = |t: f32| {
+            if self.flat {
+                a
+            } else {
+                Color {
+                    r: a.r + (light.r - a.r) * t,
+                    g: a.g + (light.g - a.g) * t,
+                    b: a.b + (light.b - a.b) * t,
+                    a: 1.0,
+                }
+            }
+        };
+        let gradient = |x1: f32, y1: f32, x2: f32, y2: f32| {
+            if self.flat {
+                return canvas::Style::Solid(a);
             }
             canvas::Style::Gradient(canvas::Gradient::Linear(
-                Linear::new(p(a, b), p(x, y))
+                Linear::new(p(x1, y1), p(x2, y2))
                     .add_stop(0.0, light)
-                    .add_stop(1.0, dark),
+                    .add_stop(1.0, a),
             ))
         };
-        let groove = if flat {
-            canvas::Style::Solid(self.accent.scale_alpha(0.5))
-        } else {
-            canvas::Style::Gradient(canvas::Gradient::Linear(
-                Linear::new(p(40.0, 40.0), p(216.0, 216.0))
-                    .add_stop(0.0, light.scale_alpha(0.85))
-                    .add_stop(0.5, self.accent.scale_alpha(0.3))
-                    .add_stop(1.0, light.scale_alpha(0.85)),
-            ))
+        // En tamaños chicos los trazos no bajan de un mínimo visible.
+        let line = |style: canvas::Style, w: f32, min: f32| Stroke {
+            style,
+            width: (w * k).max(min),
+            line_cap: stroke::LineCap::Round,
+            line_join: stroke::LineJoin::Round,
+            ..Stroke::default()
         };
-        let min = 0.7;
-        let width = |w: f32| (w * k).max(min);
+        let fill = Color::from_rgb8(0x13, 0x17, 0x1C);
+        let shape = Path::new(|b| {
+            let (x, y) = LOGO_SHAPE[0];
+            b.move_to(p(x, y));
+            for &(x, y) in &LOGO_SHAPE[1..] {
+                b.line_to(p(x, y));
+            }
+            b.close();
+        });
+        frame.fill(&shape, fill);
 
-        frame.fill(&Path::circle(c, 112.0 * k), disc);
-        frame.stroke(
-            &Path::circle(c, 112.0 * k),
-            Stroke::default()
-                .with_color(Color::from_rgb8(0x28, 0x31, 0x42))
-                .with_width(width(5.0)),
-        );
-        // Surcos (en tamaños chicos, dos).
-        let grooves: &[f32] = if k < 0.15 {
-            &[90.0, 64.0]
-        } else {
-            &[96.0, 82.0, 68.0, 54.0]
+        let arc = |r: f32, from: f32, to: f32| {
+            Path::new(|b| {
+                b.arc(path::Arc {
+                    center: c,
+                    radius: r * k,
+                    start_angle: Radians(from.to_radians()),
+                    end_angle: Radians(to.to_radians()),
+                });
+            })
         };
-        for &r in grooves {
-            frame.stroke(
-                &Path::circle(c, r * k),
-                Stroke {
-                    style: groove,
-                    width: width(2.0),
-                    ..Stroke::default()
-                },
-            );
+        let groove = canvas::Style::Solid(mix(0.5));
+        // En tamaños chicos (la barra lateral) van menos surcos: con todos,
+        // las líneas se pegan y el disco se ve sucio.
+        let small = k < 0.05;
+        if !small {
+            // Surco de afuera: solo lo que cae adentro de la forma.
+            frame.stroke(&arc(328.0, 15.5, 260.5), line(groove, 8.0, 0.7));
+            frame.stroke(&arc(328.0, 286.0, 349.5), line(groove, 8.0, 0.7));
+        }
+        frame.stroke(&Path::circle(c, 272.0 * k), line(groove, 7.0, 0.7));
+        if !small {
+            let short = canvas::Style::Solid(Color { a: 0.8, ..a });
+            frame.stroke(&arc(216.0, 0.0, 58.0), line(short, 6.0, 0.6));
+            frame.stroke(&arc(216.0, 180.0, 236.0), line(short, 6.0, 0.6));
         }
         // Etiqueta y eje.
-        frame.fill(&Path::circle(c, 36.0 * k), label);
         frame.stroke(
-            &Path::circle(c, 36.0 * k),
-            Stroke {
-                style: accent(76.0, 76.0, 180.0, 180.0),
-                width: width(3.5).max(1.2),
-                ..Stroke::default()
-            },
+            &Path::circle(c, 144.0 * k),
+            line(gradient(400.0, 400.0, 624.0, 624.0), 13.0, 1.0),
         );
-        frame.fill(&Path::circle(c, 8.0 * k), disc);
         frame.stroke(
-            &Path::circle(c, 8.0 * k),
-            Stroke {
-                style: accent(76.0, 76.0, 180.0, 180.0),
-                width: width(3.0),
-                ..Stroke::default()
-            },
+            &Path::circle(c, 32.0 * k),
+            line(canvas::Style::Solid(mix(0.3)), 10.0, 0.8),
         );
-        // Brazo.
+        // Brazo y cápsula.
         let arm = Path::new(|b| {
-            b.move_to(p(196.0, 42.0));
-            b.line_to(p(187.0, 77.0));
-            b.quadratic_curve_to(p(185.6, 82.6), p(182.1, 85.4));
-            b.line_to(p(172.0, 95.0));
+            b.move_to(p(798.0, 132.0));
+            b.line_to(p(758.0, 290.0));
+            b.quadratic_curve_to(p(750.0, 330.0), p(700.0, 378.0));
         });
+        frame.stroke(&arm, line(gradient(800.0, 130.0, 700.0, 380.0), 16.0, 1.1));
+        let head = Path::new(|b| {
+            b.move_to(p(615.0, 384.0));
+            b.line_to(p(674.0, 328.0));
+            b.line_to(p(706.0, 361.0));
+            b.line_to(p(647.0, 417.0));
+            b.close();
+        });
+        frame.fill(&head, fill);
         frame.stroke(
-            &arm,
+            &head,
             Stroke {
-                style: accent(196.0, 42.0, 172.0, 95.0),
-                width: width(6.0).max(1.4),
-                line_cap: stroke::LineCap::Round,
-                line_join: stroke::LineJoin::Round,
-                ..Stroke::default()
+                line_join: stroke::LineJoin::Miter,
+                ..line(canvas::Style::Solid(mix(0.85)), 10.0, 0.8)
             },
         );
-        // Cápsula: rectángulo girado -43° alrededor de (155, 96).
-        frame.with_save(|f| {
-            f.translate(iced::Vector::new(155.0 * k, 96.0 * k));
-            f.rotate(-43.0_f32.to_radians());
-            let head = Path::rounded_rectangle(
-                Point::ORIGIN,
-                iced::Size::new(19.0 * k, 10.0 * k),
-                (3.0 * k).into(),
-            );
-            f.fill(&head, label);
-            f.stroke(
-                &head,
-                Stroke::default().with_color(light).with_width(width(3.0)),
-            );
-        });
-        frame.stroke(
-            &Path::line(p(158.0, 106.0), p(153.0, 111.0)),
-            Stroke::default()
-                .with_color(light)
-                .with_width(width(3.0))
-                .with_line_cap(stroke::LineCap::Round),
-        );
+        // El borde va arriba, así tapa las puntas de los surcos.
+        frame.stroke(&shape, line(canvas::Style::Solid(a), 21.0, 1.2));
         vec![frame.into_geometry()]
     }
 }

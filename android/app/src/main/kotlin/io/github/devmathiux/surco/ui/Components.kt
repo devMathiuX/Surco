@@ -62,6 +62,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
@@ -76,6 +77,7 @@ import io.github.devmathiux.surco.R
 import io.github.devmathiux.surco.core.PlaylistSummary
 import io.github.devmathiux.surco.core.Song
 import io.github.devmathiux.surco.playback.thumbnail
+import kotlin.math.roundToInt
 
 // ── Superficies ────────────────────────────────────────────────────────────
 
@@ -484,7 +486,7 @@ fun AccentHalo(modifier: Modifier = Modifier, strength: Float = 0.18f) {
 }
 
 /**
- * El logo de Surco (un vinilo con la etiqueta del color de acento y la S
+ * El vinilo del reproductor (con la etiqueta del color de acento y la S
  * de dos semicírculos) girando mientras suena; en pausa queda quieto donde
  * estaba.
  */
@@ -544,3 +546,52 @@ fun compactCount(n: Long): String = when {
 }
 
 val NoPadding = PaddingValues(0.dp)
+
+/**
+ * El logo de Surco (`R.drawable.logo`) con las líneas azules pintadas del
+ * acento: el azul oscuro pasa a ser [accent] y el celeste el acento aclarado
+ * (sin degradado si [flat]). El relleno negro queda igual. Es la misma cuenta
+ * que el iPhone (`tintedLogo`); la PC lo dibuja en vectorial (`icons.rs`, `Logo`).
+ */
+@Composable
+fun SurcoLogo(modifier: Modifier = Modifier) {
+    val p = P
+    val res = androidx.compose.ui.platform.LocalContext.current.resources
+    val bitmap = remember(p.accent, p.plain) {
+        val opts = android.graphics.BitmapFactory.Options().apply { inScaled = false; inMutable = true }
+        val bmp = android.graphics.BitmapFactory.decodeResource(res, io.github.devmathiux.surco.R.drawable.logo, opts)
+        tintLogo(bmp, p.accent, p.plain)
+        bmp.asImageBitmap()
+    }
+    androidx.compose.foundation.Image(bitmap, contentDescription = null, modifier = modifier)
+}
+
+private fun tintLogo(bmp: android.graphics.Bitmap, accent: Color, flat: Boolean) {
+    val w = bmp.width
+    val h = bmp.height
+    val px = IntArray(w * h)
+    bmp.getPixels(px, 0, w, 0, 0, w, h)
+    val fill = floatArrayOf(19f, 23f, 28f)
+    val a = floatArrayOf(accent.red * 255f, accent.green * 255f, accent.blue * 255f)
+    val light = FloatArray(3) { a[it] + (255f - a[it]) * 0.35f }
+    for (i in px.indices) {
+        val c = px[i]
+        val alpha = c ushr 24
+        if (alpha == 0) continue
+        // getPixels da colores sin premultiplicar.
+        val g = (c shr 8) and 0xFF
+        val b = c and 0xFF
+        val t = ((b - 28f) / 188f).coerceIn(0f, 1f)
+        if (t < 0.02f) continue
+        val lineG = fill[1] + (g - fill[1]) / t
+        val u = if (flat) 0f else ((lineG - 104f) / 64f).coerceIn(0f, 1f)
+        var out = alpha shl 24
+        for (k in 0 until 3) {
+            val shade = a[k] + (light[k] - a[k]) * u
+            val v = (fill[k] + t * (shade - fill[k])).roundToInt().coerceIn(0, 255)
+            out = out or (v shl (16 - 8 * k))
+        }
+        px[i] = out
+    }
+    bmp.setPixels(px, 0, w, 0, 0, w, h)
+}

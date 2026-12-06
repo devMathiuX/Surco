@@ -2,7 +2,6 @@ package io.github.devmathiux.surco.ui
 
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -27,7 +26,7 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 
 /**
- * Entrada de la app: el vinilo de Surco aparece girando y frena, sale el
+ * Entrada de la app: el logo de Surco aparece creciendo, sale el
  * nombre y todo se desvanece sobre la pantalla de inicio. [onDone] avisa
  * cuando terminó, para sacarlo de la composición.
  */
@@ -35,14 +34,12 @@ import kotlinx.coroutines.delay
 fun Splash(onDone: () -> Unit) {
     val p = P
     val disc = remember { Animatable(0f) }
-    val turn = remember { Animatable(-540f) }
     val name = remember { Animatable(0f) }
     val cover = remember { Animatable(1f) }
     LaunchedEffect(Unit) {
         coroutineScope {
             listOf(
                 async { disc.animateTo(1f, tween(DISC_MS, easing = FastOutSlowInEasing)) },
-                async { turn.animateTo(0f, tween(TURN_MS, easing = LinearOutSlowInEasing)) },
                 async {
                     delay(NAME_DELAY_MS)
                     name.animateTo(1f, tween(NAME_MS, easing = FastOutSlowInEasing))
@@ -61,16 +58,14 @@ fun Splash(onDone: () -> Unit) {
         contentAlignment = Alignment.Center,
     ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Vinyl(
-                spinning = false,
-                modifier = Modifier
-                    .size(132.dp)
+            SurcoLogo(
+                Modifier
+                    .size(140.dp)
                     .graphicsLayer {
                         val s = 0.55f + 0.45f * disc.value
                         scaleX = s
                         scaleY = s
                         alpha = disc.value
-                        rotationZ = turn.value
                     },
             )
             Spacer(Modifier.height(22.dp))
@@ -90,7 +85,6 @@ fun Splash(onDone: () -> Unit) {
 }
 
 private const val DISC_MS = 700
-private const val TURN_MS = 1_100
 private const val NAME_DELAY_MS = 450L
 private const val NAME_MS = 500
 private const val HOLD_MS = 350L
