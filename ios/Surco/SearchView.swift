@@ -35,7 +35,7 @@ struct SearchView: View {
                             filters
                         }
                         if let error {
-                            Text(error).foregroundStyle(.red).padding(20)
+                            ErrorNote(text: error).frame(maxWidth: .infinity).padding(20)
                         }
                         if filter != 2, let best = results.first {
                             SectionTitle(tr("best_result"))

@@ -9,6 +9,7 @@ mod account;
 mod backdrop;
 mod bar;
 mod covers;
+mod errors;
 mod favorites;
 mod gpu;
 mod greeting;
@@ -924,9 +925,12 @@ impl Surco {
                     self.chooser_popup = false;
                     self.notice = Some(Notice {
                         error: true,
-                        text: trf!(
-                            "No pude buscar otros videos: {e}",
-                            "Couldn't search for other videos: {e}"
+                        text: errors::notice(
+                            tr!(
+                                "No pude buscar otros videos",
+                                "Couldn't search for other videos"
+                            ),
+                            &e,
                         ),
                     });
                 }
@@ -1185,7 +1189,7 @@ impl Surco {
             Err(e) => {
                 self.notice = Some(Notice {
                     error: true,
-                    text: e,
+                    text: errors::notice(tr!("No se pudo importar", "Couldn't import"), &e),
                 });
                 Task::none()
             }

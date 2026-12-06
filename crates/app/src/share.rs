@@ -157,7 +157,7 @@ impl Surco {
             Err(e) => {
                 self.notice = Some(Notice {
                     error: true,
-                    text: trf!("No se pudo compartir: {e}", "Couldn't share: {e}"),
+                    text: crate::errors::notice(tr!("No se pudo compartir", "Couldn't share"), &e),
                 });
                 Task::none()
             }
@@ -201,9 +201,9 @@ impl Surco {
                 self.importing = false;
                 self.notice = Some(Notice {
                     error: true,
-                    text: trf!(
-                        "No se pudo abrir el link: {e}",
-                        "Couldn't open the link: {e}"
+                    text: crate::errors::notice(
+                        tr!("No se pudo abrir el link", "Couldn't open the link"),
+                        &e,
                     ),
                 });
                 return Task::none();

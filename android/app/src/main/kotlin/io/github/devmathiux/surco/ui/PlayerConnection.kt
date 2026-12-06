@@ -13,6 +13,8 @@ import androidx.media3.common.Player
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionCommand
 import androidx.media3.session.SessionToken
+import io.github.devmathiux.surco.Lang
+import io.github.devmathiux.surco.R
 import io.github.devmathiux.surco.core.Song
 import io.github.devmathiux.surco.playback.PlaybackService
 import io.github.devmathiux.surco.playback.Playable
@@ -98,7 +100,9 @@ class PlayerConnection {
             }
 
             override fun onPlayerError(e: PlaybackException) {
-                error = e.cause?.message ?: e.message
+                val raw = "${e.errorCodeName} ${Errors.raw(e)}"
+                val shown = e.cause?.message ?: e.message.orEmpty()
+                error = Errors.friendly(context, raw, shown, Lang.resources(context).getString(R.string.error_play))
             }
         })
         controller = c

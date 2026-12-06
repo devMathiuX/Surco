@@ -201,7 +201,7 @@ class SurcoViewModel(private val app: Application) : AndroidViewModel(app) {
                 notice = e.message
             } catch (e: Exception) {
                 lastSyncOk = false
-                if (screen is Screen.Settings) notice = e.message
+                if (screen is Screen.Settings) notice = err(e)
             } finally {
                 syncing = false
             }
@@ -216,7 +216,7 @@ class SurcoViewModel(private val app: Application) : AndroidViewModel(app) {
                 core.sendCode(email)
                 codeSentTo = email.trim()
             } catch (e: Exception) {
-                notice = e.message
+                notice = err(e)
             } finally {
                 accountBusy = false
             }
@@ -235,7 +235,7 @@ class SurcoViewModel(private val app: Application) : AndroidViewModel(app) {
                 codeSentTo = null
                 syncNow()
             } catch (e: Exception) {
-                notice = e.message
+                notice = err(e)
             } finally {
                 accountBusy = false
             }
@@ -261,12 +261,15 @@ class SurcoViewModel(private val app: Application) : AndroidViewModel(app) {
                 core.deleteAccount()
                 accountEmail = null
             } catch (e: Exception) {
-                notice = e.message
+                notice = err(e)
             } finally {
                 accountBusy = false
             }
         }
     }
+
+    /** Aviso corto para un error (ver [Errors]). */
+    private fun err(e: Throwable?, context: String? = null) = Errors.message(app, e, context)
 
     private fun str(id: Int, vararg args: Any) = io.github.devmathiux.surco.Lang.resources(app).getString(id, *args)
 
@@ -345,7 +348,7 @@ class SurcoViewModel(private val app: Application) : AndroidViewModel(app) {
                 player.changeVideo(song, video)
                 notice = str(R.string.change_video_done)
                 (screen as? Screen.Playlist)?.let { loadPlaylist(it.id) }
-            }.onFailure { notice = it.message }
+            }.onFailure { notice = err(it) }
         }
     }
 
@@ -353,7 +356,7 @@ class SurcoViewModel(private val app: Application) : AndroidViewModel(app) {
     fun sortPlaylist(id: String, order: io.github.devmathiux.surco.core.SortOrder) {
         viewModelScope.launch {
             val d = withContext(Dispatchers.IO) { runCatching { core.sortPlaylist(id, order) } }
-            d.onSuccess { openPlaylist = it }.onFailure { notice = it.message }
+            d.onSuccess { openPlaylist = it }.onFailure { notice = err(it) }
         }
     }
 
@@ -363,7 +366,7 @@ class SurcoViewModel(private val app: Application) : AndroidViewModel(app) {
         if (current == null || current.id != id || to !in current.songs.indices) return
         viewModelScope.launch {
             val d = withContext(Dispatchers.IO) { runCatching { core.moveInPlaylist(id, from.toUInt(), to.toUInt()) } }
-            d.onSuccess { openPlaylist = it }.onFailure { notice = it.message }
+            d.onSuccess { openPlaylist = it }.onFailure { notice = err(it) }
         }
     }
 
@@ -425,7 +428,7 @@ class SurcoViewModel(private val app: Application) : AndroidViewModel(app) {
                     .joinToString("\n")
                 reload()
             } catch (e: Exception) {
-                notice = e.message ?: str(R.string.import_failed)
+                notice = err(e, str(R.string.import_failed))
             } finally {
                 importing = false
             }
@@ -444,7 +447,7 @@ class SurcoViewModel(private val app: Application) : AndroidViewModel(app) {
             try {
                 onLink(core.sharePlaylist(id))
             } catch (e: Exception) {
-                notice = str(R.string.share_failed) + (e.message?.let { ": $it" } ?: "")
+                notice = err(e, str(R.string.share_failed))
             } finally {
                 sharing = false
             }
@@ -454,7 +457,7 @@ class SurcoViewModel(private val app: Application) : AndroidViewModel(app) {
     private fun io(block: () -> Unit, after: () -> Unit = {}) {
         viewModelScope.launch {
             val err = withContext(Dispatchers.IO) { runCatching(block).exceptionOrNull() }
-            if (err != null) notice = err.message
+            if (err != null) notice = err(err)
             after()
         }
     }
@@ -480,7 +483,7 @@ class SurcoViewModel(private val app: Application) : AndroidViewModel(app) {
     fun addRec(id: String, video: Video) {
         viewModelScope.launch {
             val added = withContext(Dispatchers.IO) { runCatching { core.addVideoToPlaylist(id, video) } }
-            added.onFailure { notice = it.message }
+            added.onFailure { notice = err(it) }
             (recs[id] as? Recs.Ready)?.let { recs[id] = Recs.Ready(it.list.filter { v -> v.id != video.id }) }
             reload()
         }
@@ -493,7 +496,7 @@ class SurcoViewModel(private val app: Application) : AndroidViewModel(app) {
             val added = withContext(Dispatchers.IO) { runCatching { core.addToPlaylist(p.id, song) } }
             notice = added.fold(
                 { if (it) str(R.string.added_to, p.name) else str(R.string.already_in, p.name) },
-                { it.message },
+                { err(it) },
             )
             reload()
         }
@@ -502,7 +505,7 @@ class SurcoViewModel(private val app: Application) : AndroidViewModel(app) {
     fun removeFrom(id: String, index: Int) {
         viewModelScope.launch {
             val d = withContext(Dispatchers.IO) { runCatching { core.removeFromPlaylist(id, index.toUInt()) } }
-            d.onSuccess { openPlaylist = it }.onFailure { notice = it.message }
+            d.onSuccess { openPlaylist = it }.onFailure { notice = err(it) }
             reload()
         }
     }
@@ -512,7 +515,7 @@ class SurcoViewModel(private val app: Application) : AndroidViewModel(app) {
     fun toggleFavorite(song: Song) {
         viewModelScope.launch {
             val r = withContext(Dispatchers.IO) { runCatching { core.toggleFavorite(song, str(R.string.favorites)) } }
-            r.onSuccess { currentFavorite = it }.onFailure { notice = it.message }
+            r.onSuccess { currentFavorite = it }.onFailure { notice = err(it) }
             reload()
         }
     }
@@ -566,7 +569,7 @@ class SurcoViewModel(private val app: Application) : AndroidViewModel(app) {
                 // Se escribió algo más: la búsqueda nueva reemplaza a esta. No es un error.
                 throw e
             } catch (e: Exception) {
-                notice = e.message
+                notice = err(e)
             } finally {
                 if (searchJob == coroutineContext[Job]) searching = false
             }

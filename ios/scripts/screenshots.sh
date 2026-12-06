@@ -42,7 +42,7 @@ burst() {
   shift
   xcrun simctl terminate "$DEVICE" "$BUNDLE" 2>/dev/null || true
   env SIMCTL_CHILD_SURCO_LANG=es "$@" xcrun simctl launch "$DEVICE" "$BUNDLE"
-  for i in 1 2 3 4 5 6; do
+  for i in 1 2 3 4 5 6 7 8 9 10; do
     sleep 2
     xcrun simctl io "$DEVICE" screenshot "$OUT/$name-$i.png"
   done

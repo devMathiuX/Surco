@@ -124,6 +124,42 @@ pub struct Song {
     pub spotify_id: Option<String>,
 }
 
+/// Qué tipo de problema hubo, para mostrar un aviso corto en vez del error
+/// técnico entero. Ver [`surco_core::errors`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum ErrorKind {
+    /// No hay internet.
+    Offline,
+    /// La conexión tardó demasiado.
+    Timeout,
+    /// YouTube o Spotify frenaron el pedido.
+    Blocked,
+    /// El servidor falló.
+    Server,
+    /// Otra cosa: si el texto es legible ([`readable_error`]) se muestra tal
+    /// cual, si no un "algo falló" genérico.
+    Other,
+}
+
+/// Agrupa un error (el de Surco o el del sistema) por su texto.
+#[uniffi::export]
+pub fn error_kind(message: &str) -> ErrorKind {
+    use surco_core::errors::{classify, ErrorKind as K};
+    match classify(message) {
+        K::Offline => ErrorKind::Offline,
+        K::Timeout => ErrorKind::Timeout,
+        K::Blocked => ErrorKind::Blocked,
+        K::Server => ErrorKind::Server,
+        K::Other => ErrorKind::Other,
+    }
+}
+
+/// ¿El error se puede mostrar tal cual (corto y sin detalles técnicos)?
+#[uniffi::export]
+pub fn readable_error(message: &str) -> bool {
+    surco_core::errors::is_readable(message)
+}
+
 /// Posiciones (desde 0) de las canciones que coinciden con lo buscado dentro
 /// de una playlist: título, artistas y álbum, sin mayúsculas ni tildes, cada
 /// palabra en algún lado. Igual que el buscador de la playlist en la PC.

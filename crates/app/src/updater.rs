@@ -297,7 +297,7 @@ impl Surco {
                 text(crate::trf!(
                     "No se pudo actualizar: {}",
                     "Couldn't update: {}",
-                    e
+                    crate::errors::short(e)
                 ))
                 .size(theme::SIZE_S)
                 .style(theme::error_text),

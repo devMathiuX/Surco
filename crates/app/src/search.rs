@@ -390,7 +390,10 @@ impl Surco {
                     Err(e) => {
                         self.notice = Some(Notice {
                             error: true,
-                            text: trf!("No se pudo abrir: {e}", "Couldn't open it: {e}"),
+                            text: crate::errors::notice(
+                                tr!("No se pudo abrir", "Couldn't open it"),
+                                &e,
+                            ),
                         })
                     }
                 }
@@ -444,9 +447,12 @@ impl Surco {
                     Err(e) => {
                         self.notice = Some(Notice {
                             error: true,
-                            text: trf!(
-                                "No se pudo importar la playlist de YouTube: {e}",
-                                "Couldn't import the YouTube playlist: {e}"
+                            text: crate::errors::notice(
+                                tr!(
+                                    "No se pudo importar la playlist de YouTube",
+                                    "Couldn't import the YouTube playlist"
+                                ),
+                                &e,
                             ),
                         })
                     }
@@ -803,7 +809,12 @@ impl Surco {
     fn view_results<'a>(&'a self, q: &'a str, r: &'a Results) -> Element<'a, Message> {
         if r.songs.is_empty() && r.artists.is_empty() && r.playlists.is_empty() {
             let msg = match r.errors.first() {
-                Some(e) => trf!("No se pudo buscar: {e}", "Search failed: {e}"),
+                Some(e) if crate::errors::offline(e) => crate::errors::short(e),
+                Some(e) => trf!(
+                    "No se pudo buscar: {}",
+                    "Search failed: {}",
+                    crate::errors::short(e)
+                ),
                 None => trf!("Nada para «{q}».", "Nothing for “{q}”."),
             };
             return text(msg)

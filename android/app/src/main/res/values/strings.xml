@@ -21,6 +21,12 @@
     <string name="share_link">Compartir link</string>
     <string name="share_needs_account">Para compartir una playlist necesitás una cuenta (Ajustes › Cuenta). Para abrir un link no hace falta.</string>
     <string name="share_failed">No se pudo compartir</string>
+    <string name="error_offline">Sin conexión a internet</string>
+    <string name="error_timeout">La conexión está muy lenta. Probá de nuevo.</string>
+    <string name="error_blocked">YouTube frenó el pedido. Probá en un rato.</string>
+    <string name="error_server">El servicio no responde. Probá en un rato.</string>
+    <string name="error_generic">Algo salió mal. Probá de nuevo.</string>
+    <string name="error_play">No se pudo reproducir</string>
     <string name="share_text">Escuchá «%1$s» en Surco: %2$s</string>
     <string name="library_empty">Todavía no hay playlists. Pegá el link de una playlist de Spotify o YouTube, o compartila a Surco desde esas apps.</string>
     <plurals name="songs">
