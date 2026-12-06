@@ -4,6 +4,10 @@
 //! portapapeles. Un link se abre pegándolo en Importar, o desde la página web
 //! con `surco://p/<código>` (el sistema abre Surco con eso como argumento; si
 //! Surco ya estaba abierto, se lo pasa a esa ventana, ver [`forward`]).
+//!
+//! El mismo puerto hace que haya un solo Surco abierto: si se abre otra vez
+//! (menú Inicio, acceso directo), la ventana que ya estaba pasa al frente y la
+//! nueva se cierra.
 
 use std::io::{BufRead, BufReader, Write};
 use std::net::{Ipv4Addr, TcpListener, TcpStream};
@@ -21,6 +25,10 @@ const PORT: u16 = 47_615;
 /// Primera línea de lo que se manda por el puerto (para no confundirse con
 /// otro programa).
 const HELLO: &str = "surco-link";
+/// Segunda línea cuando no hay link: solo traer la ventana al frente.
+const SHOW: &str = "mostrar";
+/// Lo que contesta la ventana abierta cuando recibió el pedido.
+const ACK: &str = "ok";
 
 pub(crate) type SharedResult = Result<(String, Session), String>;
 pub(crate) type OpenedResult = Result<Option<Shared>, String>;
@@ -30,25 +38,35 @@ pub(crate) fn code_from_args() -> Option<String> {
     std::env::args().skip(1).find_map(|a| share::parse_code(&a))
 }
 
-/// Si ya hay un Surco abierto, le pasa el código y devuelve `true` (esta
-/// instancia tiene que cerrarse).
-pub(crate) fn forward(code: &str) -> bool {
+/// Si ya hay un Surco abierto, le pasa el código del link (o, sin código, le
+/// pide que pase al frente) y devuelve `true`: esta instancia tiene que
+/// cerrarse. Solo cuenta si la otra ventana contesta, así un programa ajeno
+/// en el puerto (o un Surco viejo que no contesta) no deja a nadie sin abrir.
+pub(crate) fn forward(code: Option<&str>) -> bool {
     let addr = (Ipv4Addr::LOCALHOST, PORT).into();
     let Ok(mut s) = TcpStream::connect_timeout(&addr, Duration::from_millis(300)) else {
         return false;
     };
     let _ = s.set_write_timeout(Some(Duration::from_secs(1)));
-    s.write_all(format!("{HELLO}\n{code}\n").as_bytes()).is_ok()
+    let _ = s.set_read_timeout(Some(Duration::from_secs(2)));
+    let line = code.unwrap_or(SHOW);
+    if s.write_all(format!("{HELLO}\n{line}\n").as_bytes())
+        .is_err()
+    {
+        return false;
+    }
+    let mut answer = String::new();
+    BufReader::new(s).read_line(&mut answer).is_ok() && answer.trim() == ACK
 }
 
-/// Escucha los links que manden otras instancias. Cada código llega como
-/// [`Message::OpenShared`].
+/// Escucha lo que manden otras instancias: cada link llega como
+/// [`Message::OpenShared`] y cada "abrir Surco" como [`Message::ShowWindow`].
 pub(crate) fn listen() -> impl iced::futures::Stream<Item = Message> {
     iced::stream::channel(
         8,
         async |mut out: iced::futures::channel::mpsc::Sender<Message>| {
             use iced::futures::SinkExt;
-            let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<String>();
+            let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<Message>();
             let started = std::thread::Builder::new()
                 .name("surco-links".into())
                 .spawn(move || {
@@ -58,26 +76,37 @@ pub(crate) fn listen() -> impl iced::futures::Stream<Item = Message> {
                     };
                     for conn in listener.incoming().flatten() {
                         let _ = conn.set_read_timeout(Some(Duration::from_secs(2)));
+                        let _ = conn.set_write_timeout(Some(Duration::from_secs(1)));
+                        let Ok(mut reply) = conn.try_clone() else {
+                            continue;
+                        };
                         let mut lines = BufReader::new(conn).lines();
                         if lines.next().and_then(|l| l.ok()).as_deref() != Some(HELLO) {
                             continue;
                         }
-                        if let Some(code) = lines
-                            .next()
-                            .and_then(|l| l.ok())
-                            .and_then(|l| share::parse_code(&format!("{}{l}", share::SCHEME)))
+                        let Some(line) = lines.next().and_then(|l| l.ok()) else {
+                            continue;
+                        };
+                        let msg = if line.trim() == SHOW {
+                            Message::ShowWindow
+                        } else if let Some(code) =
+                            share::parse_code(&format!("{}{line}", share::SCHEME))
                         {
-                            if tx.send(code).is_err() {
-                                return;
-                            }
+                            Message::OpenShared(code)
+                        } else {
+                            continue;
+                        };
+                        if tx.send(msg).is_err() {
+                            return;
                         }
+                        let _ = reply.write_all(format!("{ACK}\n").as_bytes());
                     }
                 });
             if started.is_err() {
                 return;
             }
-            while let Some(code) = rx.recv().await {
-                if out.send(Message::OpenShared(code)).await.is_err() {
+            while let Some(msg) = rx.recv().await {
+                if out.send(msg).await.is_err() {
                     return;
                 }
             }
