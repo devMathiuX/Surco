@@ -75,6 +75,11 @@ keyring = { version = "3", default-features = false, features = ["async-secret-s
 [target.'cfg(target_os = "macos")'.dependencies]
 keyring = { version = "3", default-features = false, features = ["apple-native"] }
 
+# Ventana para entrar con Google (Windows y macOS): la vista web del sistema.
+[target.'cfg(any(windows, target_os = "macos"))'.dependencies]
+wry = { version = "0.58", default-features = false, features = ["os-webview"] }
+winit = "0.30"
+
 # Ícono en la bandeja de Windows (cerrar con la X deja Surco ahí).
 [target.'cfg(windows)'.dependencies]
 tray-icon = { version = "0.24", default-features = false }

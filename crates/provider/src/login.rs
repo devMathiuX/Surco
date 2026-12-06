@@ -79,6 +79,15 @@ pub fn youtube_only(text: &str) -> Option<String> {
     any.then_some(out)
 }
 
+/// Página de Google para entrar a YouTube, la misma que usa youtube.com.
+/// Vuelve por `youtube.com/signin?action_handle_signin=true`, que es la que
+/// pone `LOGIN_INFO`: sin ese paso hay cookies de Google pero YouTube no
+/// queda con la sesión abierta.
+pub const SIGN_IN_URL: &str = "https://accounts.google.com/ServiceLogin?service=youtube&uilel=3&passive=true&continue=https%3A%2F%2Fwww.youtube.com%2Fsignin%3Faction_handle_signin%3Dtrue%26app%3Ddesktop%26next%3D%252F";
+
+/// Lo mismo para la versión de teléfono (m.youtube.com).
+pub const SIGN_IN_URL_MOBILE: &str = "https://accounts.google.com/ServiceLogin?service=youtube&uilel=3&passive=true&continue=https%3A%2F%2Fm.youtube.com%2Fsignin%3Faction_handle_signin%3Dtrue%26app%3Dm%26next%3D%252F";
+
 /// ¿El `cookies.txt` tiene una sesión de YouTube abierta? (lo mismo que
 /// mira yt-dlp: `LOGIN_INFO` y una cookie `SAPISID`).
 pub fn is_logged_in(text: &str) -> bool {

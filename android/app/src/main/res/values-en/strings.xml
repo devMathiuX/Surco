@@ -182,5 +182,6 @@
     <string name="youtube_warning">Heads up: Google sometimes blocks or asks to verify accounts used from apps that aren\'t its own. If that worries you, use a secondary (adult) account.</string>
     <string name="youtube_sign_in">Sign in with Google</string>
     <string name="youtube_connected">Connected. Surco uses your Google account only for age-restricted videos.</string>
+    <string name="youtube_no_session">You reached YouTube but the Google session didn\'t show up. Wait a few seconds, or close this and try again. (Cookies: %1$s)</string>
     <string name="youtube_disconnect">Disconnect</string>
 </resources>

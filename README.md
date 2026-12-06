@@ -255,13 +255,15 @@ Con la cuenta abierta, Surco sube solo tus playlists (y las favoritas), los vide
 
 Algunas canciones solo están en YouTube como videos con restricción de edad, y YouTube los da únicamente a una cuenta de Google mayor de edad. En la computadora podés conectar tu cuenta de Google en **Ajustes > Cuenta > YouTube: videos con restricción de edad**. Es opcional y es tu cuenta de Google, no la de Surco.
 
-Tocá **Entrar con Google**. Si ya tenés YouTube abierto con tu cuenta en el navegador, Surco se conecta al toque. Si no, se abre la página de Google: entrá con tu cuenta y Surco se conecta solo (en macOS, tocá **Ya entré**). Surco lee la sesión del navegador cada vez que la necesita y no guarda nada.
+Tocá **Entrar con Google**. En Windows y macOS se abre una ventana de Google dentro de Surco: entrá con tu cuenta y, cuando llegás a YouTube, Surco se conecta y la ventana se cierra. No importa qué navegador uses. La ventana es privada: Surco se queda solo con las cookies de YouTube, cifradas en este equipo, con la clave en el llavero del sistema.
 
-En Windows, Chrome y Edge no dejan que otras apps lean la sesión: usá Firefox, o exportá las cookies de youtube.com a un archivo `cookies.txt` con una extensión del navegador (en una ventana privada, y cerrala después) y cargalo con **Cargar cookies.txt**. Ese archivo se guarda cifrado, y la clave queda en el llavero del sistema.
+En Linux, Surco busca la sesión en tus navegadores (Firefox, Chrome, Chromium, Brave, Edge). Si no la encuentra, abre la página de Google: entrá con tu cuenta y Surco se conecta solo. Lee la sesión del navegador cada vez que la necesita y no guarda nada.
+
+Si Google no te deja entrar desde la ventana, exportá las cookies de youtube.com a un archivo `cookies.txt` con una extensión del navegador (en una ventana privada, y cerrala después) y cargalo con **Cargar cookies.txt**. Ese archivo también se guarda cifrado.
 
 Surco usa la cuenta solo para los videos que YouTube no da sin ella. **Aviso:** Google a veces bloquea o pide verificar las cuentas que se usan desde apps que no son suyas. Si te preocupa, usá una cuenta secundaria mayor de edad.
 
-En el teléfono, en **Ajustes > YouTube: videos con restricción de edad**, tocá **Entrar con Google** y entrá con tu cuenta en la página de Google que se abre. La sesión queda guardada en el almacenamiento seguro del teléfono (Keystore en Android, Llavero en iPhone). La primera canción con restricción de edad tarda unos segundos más: Surco tiene que preparar el reproductor de YouTube. En Android hace falta Android System WebView actualizado.
+En el teléfono, en **Ajustes > YouTube: videos con restricción de edad**, tocá **Entrar con Google** y entrá con tu cuenta en la página de Google que se abre. Cuando llegás a YouTube con la sesión abierta, la ventana se cierra sola. Si a los 15 segundos sigue ahí, aparece un aviso con lo que falta: cerrala y probá de nuevo. La sesión queda guardada en el almacenamiento seguro del teléfono (Keystore en Android, Llavero en iPhone). La primera canción con restricción de edad tarda unos segundos más: Surco tiene que preparar el reproductor de YouTube. En Android hace falta Android System WebView actualizado.
 
 ### Compartir una playlist
 

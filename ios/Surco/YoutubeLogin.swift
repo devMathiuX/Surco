@@ -81,16 +81,28 @@ struct YoutubeLoginView: View {
     @Environment(\.palette) private var p
     @Environment(\.dismiss) private var dismiss
     @State private var loading = true
+    /// Llegó a YouTube y la sesión no aparece: qué cookies hay (solo nombres).
+    @State private var missing: String?
 
     var body: some View {
         NavigationStack {
-            YoutubeWebView(loading: $loading) { cookies in
+            YoutubeWebView(loading: $loading, missing: $missing) { cookies in
                 model.youtubeSignedIn(cookies)
                 dismiss()
             }
             .ignoresSafeArea(edges: .bottom)
             .overlay(alignment: .top) {
                 if loading { ProgressView().padding(8) }
+            }
+            .overlay(alignment: .bottom) {
+                if let missing {
+                    Text(trf("youtube_no_session", missing))
+                        .font(.footnote)
+                        .foregroundStyle(p.text)
+                        .padding(12)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(p.raised)
+                }
             }
             .navigationTitle(tr("youtube_sign_in"))
             .navigationBarTitleDisplayMode(.inline)
@@ -105,6 +117,7 @@ struct YoutubeLoginView: View {
 
 private struct YoutubeWebView: UIViewRepresentable {
     @Binding var loading: Bool
+    @Binding var missing: String?
     let onSession: (String) -> Void
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
@@ -117,16 +130,65 @@ private struct YoutubeWebView: UIViewRepresentable {
         if let url = URL(string: youtubeSignInUrl()) {
             view.load(URLRequest(url: url))
         }
+        context.coordinator.watch(view)
         return view
     }
 
     func updateUIView(_ view: WKWebView, context: Context) {}
 
+    static func dismantleUIView(_ view: WKWebView, coordinator: Coordinator) {
+        coordinator.stop()
+    }
+
+    @MainActor
     final class Coordinator: NSObject, WKNavigationDelegate {
         let parent: YoutubeWebView
         private var done = false
+        private var task: Task<Void, Never>?
+        /// Cuándo llegó a YouTube por primera vez.
+        private var reachedYoutube: Date?
 
         init(_ parent: YoutubeWebView) { self.parent = parent }
+
+        /// Mira la sesión cada segundo mientras la ventana está abierta: las
+        /// cookies pueden aparecer un rato después de que carga la página, y
+        /// m.youtube.com navega sin avisar (no siempre llama a didFinish).
+        func watch(_ webView: WKWebView) {
+            task = Task { [weak self, weak webView] in
+                while !Task.isCancelled {
+                    try? await Task.sleep(for: .seconds(1))
+                    guard let self, let webView, !self.done else { return }
+                    await self.check(webView)
+                }
+            }
+        }
+
+        func stop() {
+            task?.cancel()
+            task = nil
+        }
+
+        private func check(_ webView: WKWebView) async {
+            let cookies = await webView.configuration.websiteDataStore.httpCookieStore.allCookies()
+            let youtube = cookies.filter { $0.domain == "youtube.com" || $0.domain.hasSuffix(".youtube.com") }
+            let header = youtube.map { "\($0.name)=\($0.value)" }.joined(separator: "; ")
+            guard !done else { return }
+            if youtubeSessionValid(cookies: header) {
+                done = true
+                stop()
+                parent.onSession(header)
+                return
+            }
+            // En YouTube hace más de 15 s y no hay sesión: mostrar qué hay
+            // (solo los nombres) para saber qué falta.
+            guard let host = webView.url?.host, host == "youtube.com" || host.hasSuffix(".youtube.com") else { return }
+            let since = reachedYoutube ?? Date()
+            reachedYoutube = since
+            if Date().timeIntervalSince(since) > 15 {
+                let names = Set(youtube.map(\.name)).sorted().joined(separator: ", ")
+                parent.missing = names.isEmpty ? "-" : names
+            }
+        }
 
         func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
             parent.loading = true
@@ -134,18 +196,24 @@ private struct YoutubeWebView: UIViewRepresentable {
 
         func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
             parent.loading = false
-            guard let host = webView.url?.host, host == "youtube.com" || host.hasSuffix(".youtube.com") else { return }
-            webView.configuration.websiteDataStore.httpCookieStore.getAllCookies { cookies in
-                let header = cookies
-                    .filter { $0.domain == "youtube.com" || $0.domain.hasSuffix(".youtube.com") }
-                    .map { "\($0.name)=\($0.value)" }
-                    .joined(separator: "; ")
-                Task { @MainActor in
-                    guard !self.done, youtubeSessionValid(cookies: header) else { return }
-                    self.done = true
-                    self.parent.onSession(header)
-                }
-            }
+            Task { await check(webView) }
+        }
+
+        func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
+            parent.loading = false
+        }
+
+        func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+            parent.loading = false
+        }
+
+        // Que youtube.com no salte a la app de YouTube (enlace universal):
+        // la sesión tiene que quedar en esta vista web.
+        func webView(
+            _ webView: WKWebView,
+            decidePolicyFor navigationAction: WKNavigationAction
+        ) async -> WKNavigationActionPolicy {
+            .allowWithoutTryingAppLink
         }
     }
 }
