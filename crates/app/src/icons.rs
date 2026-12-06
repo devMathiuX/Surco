@@ -563,14 +563,20 @@ pub fn waves_if<'a, Message: 'a>(playing: bool) -> Element<'a, Message> {
 /// Logo de Surco (`packaging/icons/surco-256.png`, que sale de
 /// `surco-logo.png` con `packaging/icons/make_icons.py`), con las líneas
 /// azules pintadas del acento del tema. Se arma una vez por acento.
-fn logo_handle(accent: Color, flat: bool) -> Option<iced::widget::image::Handle> {
-    type Cache = Vec<([u8; 3], bool, iced::widget::image::Handle)>;
+/// La imagen se achica acá (Lanczos) al doble de los píxeles que ocupa,
+/// porque el renderer la achica sin promediar y de 256 a 28 px queda
+/// granulada; del doble a la mitad, en cambio, promedia bien.
+fn logo_handle(accent: Color, flat: bool, px: u32) -> Option<iced::widget::image::Handle> {
+    type Cache = Vec<([u8; 3], bool, u32, iced::widget::image::Handle)>;
     static BASE: std::sync::OnceLock<Option<::image::RgbaImage>> = std::sync::OnceLock::new();
     static CACHE: std::sync::Mutex<Cache> = std::sync::Mutex::new(Vec::new());
     let key = accent.into_rgba8();
     let key = [key[0], key[1], key[2]];
     let mut cache = CACHE.lock().ok()?;
-    if let Some((_, _, h)) = cache.iter().find(|(k, f, _)| *k == key && *f == flat) {
+    if let Some((_, _, _, h)) = cache
+        .iter()
+        .find(|(k, f, p, _)| *k == key && *f == flat && *p == px)
+    {
         return Some(h.clone());
     }
     let base = BASE
@@ -581,14 +587,18 @@ fn logo_handle(accent: Color, flat: bool) -> Option<iced::widget::image::Handle>
                 .map(|i| i.into_rgba8())
         })
         .as_ref()?;
-    let mut img = base.clone();
+    let mut img = if px < base.width() {
+        ::image::imageops::resize(base, px, px, ::image::imageops::FilterType::Lanczos3)
+    } else {
+        base.clone()
+    };
     tint_logo(&mut img, key, flat);
     let (w, h) = img.dimensions();
     let handle = iced::widget::image::Handle::from_rgba(w, h, img.into_raw());
-    if cache.len() > 8 {
+    if cache.len() > 16 {
         cache.remove(0);
     }
-    cache.push((key, flat, handle.clone()));
+    cache.push((key, flat, px, handle.clone()));
     Some(handle)
 }
 
@@ -621,9 +631,15 @@ pub fn tint_logo(img: &mut ::image::RgbaImage, accent: [u8; 3], flat: bool) {
     }
 }
 
+/// Escala de la interfaz en % (Ajustes), para saber cuántos píxeles ocupa
+/// el logo. La actualiza `main`.
+pub static UI_SCALE: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(100);
+
 /// Logo de Surco de `size` px, con el acento del tema.
 pub fn logo<'a, Message: 'a>(size: f32) -> Element<'a, Message> {
-    match logo_handle(theme::colors().accent, theme::minimal()) {
+    let scale = UI_SCALE.load(std::sync::atomic::Ordering::Relaxed) as f32 / 100.0;
+    let px = (size * scale * 2.0).round().max(1.0) as u32;
+    match logo_handle(theme::colors().accent, theme::minimal(), px) {
         Some(h) => iced::widget::image(h)
             .width(Length::Fixed(size))
             .height(Length::Fixed(size))
