@@ -561,26 +561,69 @@ pub fn waves_if<'a, Message: 'a>(playing: bool) -> Element<'a, Message> {
 }
 
 /// Logo de Surco (`packaging/icons/surco-256.png`, que sale de
-/// `surco-logo.png` con `packaging/icons/make_icons.py`). Se decodifica una
-/// sola vez.
-fn logo_handle() -> Option<iced::widget::image::Handle> {
-    static HANDLE: std::sync::OnceLock<Option<iced::widget::image::Handle>> =
-        std::sync::OnceLock::new();
-    HANDLE
+/// `surco-logo.png` con `packaging/icons/make_icons.py`), con las líneas
+/// azules pintadas del acento del tema. Se arma una vez por acento.
+fn logo_handle(accent: Color, flat: bool) -> Option<iced::widget::image::Handle> {
+    type Cache = Vec<([u8; 3], bool, iced::widget::image::Handle)>;
+    static BASE: std::sync::OnceLock<Option<::image::RgbaImage>> = std::sync::OnceLock::new();
+    static CACHE: std::sync::Mutex<Cache> = std::sync::Mutex::new(Vec::new());
+    let key = accent.into_rgba8();
+    let key = [key[0], key[1], key[2]];
+    let mut cache = CACHE.lock().ok()?;
+    if let Some((_, _, h)) = cache.iter().find(|(k, f, _)| *k == key && *f == flat) {
+        return Some(h.clone());
+    }
+    let base = BASE
         .get_or_init(|| {
             let png = include_bytes!("../../../packaging/icons/surco-256.png");
-            let img = ::image::load_from_memory_with_format(png, ::image::ImageFormat::Png)
-                .ok()?
-                .into_rgba8();
-            let (w, h) = img.dimensions();
-            Some(iced::widget::image::Handle::from_rgba(w, h, img.into_raw()))
+            ::image::load_from_memory_with_format(png, ::image::ImageFormat::Png)
+                .ok()
+                .map(|i| i.into_rgba8())
         })
-        .clone()
+        .as_ref()?;
+    let mut img = base.clone();
+    tint_logo(&mut img, key, flat);
+    let (w, h) = img.dimensions();
+    let handle = iced::widget::image::Handle::from_rgba(w, h, img.into_raw());
+    if cache.len() > 8 {
+        cache.remove(0);
+    }
+    cache.push((key, flat, handle.clone()));
+    Some(handle)
 }
 
-/// Logo de Surco de `size` px.
+/// Pinta las líneas del logo con `accent`: el azul oscuro pasa a ser el
+/// acento y el celeste el acento aclarado (sin degradado si `flat`). El
+/// relleno negro queda igual. Es la misma cuenta que hacen Android
+/// (`Components.kt`, `tintLogo`) e iPhone (`Components.swift`, `tintedLogo`).
+pub fn tint_logo(img: &mut ::image::RgbaImage, accent: [u8; 3], flat: bool) {
+    const FILL: [f32; 3] = [19.0, 23.0, 28.0];
+    let a = accent.map(f32::from);
+    let light = a.map(|c| c + (255.0 - c) * 0.35);
+    for px in img.pixels_mut() {
+        let [_, g, b, _] = px.0;
+        // Cuánto de línea tiene el píxel (0 = relleno, 1 = línea).
+        let t = ((f32::from(b) - 28.0) / 188.0).clamp(0.0, 1.0);
+        if t < 0.02 {
+            continue;
+        }
+        // Verde de la línea sin el relleno: 104 = azul, 168 = celeste.
+        let line_g = FILL[1] + (f32::from(g) - FILL[1]) / t;
+        let u = if flat {
+            0.0
+        } else {
+            ((line_g - 104.0) / 64.0).clamp(0.0, 1.0)
+        };
+        for i in 0..3 {
+            let shade = a[i] + (light[i] - a[i]) * u;
+            px.0[i] = (FILL[i] + t * (shade - FILL[i])).round().clamp(0.0, 255.0) as u8;
+        }
+    }
+}
+
+/// Logo de Surco de `size` px, con el acento del tema.
 pub fn logo<'a, Message: 'a>(size: f32) -> Element<'a, Message> {
-    match logo_handle() {
+    match logo_handle(theme::colors().accent, theme::minimal()) {
         Some(h) => iced::widget::image(h)
             .width(Length::Fixed(size))
             .height(Length::Fixed(size))

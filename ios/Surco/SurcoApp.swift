@@ -36,9 +36,8 @@ struct Splash: View {
         ZStack {
             palette.background.ignoresSafeArea()
             VStack(spacing: 22) {
-                Image("Logo")
-                    .resizable()
-                    .scaledToFit()
+                SurcoLogo()
+                    .environment(\.palette, palette)
                     .frame(width: 140, height: 140)
                     .scaleEffect(shown ? 1 : 0.4)
                     .opacity(shown ? 1 : 0)

@@ -306,3 +306,56 @@ private struct MiniPlayerRoom: ViewModifier {
         content.safeAreaPadding(.bottom, model.player?.current == nil ? 0 : miniPlayerHeight)
     }
 }
+
+/// El logo de Surco (imagen `Logo`) con las líneas azules pintadas del
+/// acento: el azul oscuro pasa a ser el acento y el celeste el acento
+/// aclarado (sin degradado en Minimal). El relleno negro queda igual. Es la
+/// misma cuenta que la PC (`icons.rs`, `tint_logo`) y Android (`tintLogo`).
+struct SurcoLogo: View {
+    @Environment(\.palette) private var p
+
+    var body: some View {
+        Image(uiImage: tintedLogo(accent: p.accent, flat: p.plain))
+            .resizable()
+            .scaledToFit()
+    }
+}
+
+private var logoCache: [String: UIImage] = [:]
+
+func tintedLogo(accent: Color, flat: Bool) -> UIImage {
+    let key = accent.hexString + (flat ? "f" : "")
+    if let cached = logoCache[key] { return cached }
+    guard let cg = UIImage(named: "Logo")?.cgImage else { return UIImage() }
+    let w = cg.width, h = cg.height
+    var px = [UInt8](repeating: 0, count: w * h * 4)
+    let space = CGColorSpaceCreateDeviceRGB()
+    let info = CGImageAlphaInfo.premultipliedLast.rawValue
+    guard let ctx = CGContext(data: &px, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4,
+                              space: space, bitmapInfo: info) else { return UIImage() }
+    ctx.draw(cg, in: CGRect(x: 0, y: 0, width: w, height: h))
+    let fill: [Double] = [19, 23, 28]
+    let (ar, ag, ab, _) = accent.rgba
+    let a = [ar * 255, ag * 255, ab * 255]
+    let light = a.map { $0 + (255 - $0) * 0.35 }
+    for i in stride(from: 0, to: px.count, by: 4) {
+        let alpha = Double(px[i + 3])
+        if alpha == 0 { continue }
+        // El contexto guarda premultiplicado: se divide para comparar.
+        let g = Double(px[i + 1]) * 255 / alpha
+        let b = Double(px[i + 2]) * 255 / alpha
+        let t = min(max((b - 28) / 188, 0), 1)
+        if t < 0.02 { continue }
+        let lineG = fill[1] + (g - fill[1]) / t
+        let u = flat ? 0 : min(max((lineG - 104) / 64, 0), 1)
+        for k in 0..<3 {
+            let shade = a[k] + (light[k] - a[k]) * u
+            let v = min(max(fill[k] + t * (shade - fill[k]), 0), 255)
+            px[i + k] = UInt8((v * alpha / 255).rounded())
+        }
+    }
+    guard let out = ctx.makeImage() else { return UIImage() }
+    let image = UIImage(cgImage: out)
+    logoCache[key] = image
+    return image
+}
