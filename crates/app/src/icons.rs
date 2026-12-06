@@ -560,8 +560,8 @@ pub fn waves_if<'a, Message: 'a>(playing: bool) -> Element<'a, Message> {
     }
 }
 
-/// Logo de Surco en vectorial: la forma negra irregular con borde, el
-/// vinilo y el brazo, con el acento del tema (el celeste del original es el
+/// Logo de Surco en vectorial: la forma negra irregular con borde, la
+/// etiqueta del vinilo con su eje y el brazo, con el acento del tema (el celeste del original es el
 /// acento aclarado; sin degradados en Minimal). Es el mismo dibujo que
 /// `packaging/icons/surco-logo.png`, en coordenadas de esa imagen
 /// (1024×1024), así se ve nítido en cualquier tamaño.
@@ -599,7 +599,6 @@ impl<Message> canvas::Program<Message> for Logo {
         _cursor: mouse::Cursor,
     ) -> Vec<Geometry> {
         use canvas::gradient::Linear;
-        use iced::Radians;
         let mut frame = Frame::new(renderer, bounds.size());
         // Cuadrado de 870 alrededor de la forma (como los íconos).
         let k = bounds.width.min(bounds.height) / 870.0;
@@ -653,31 +652,6 @@ impl<Message> canvas::Program<Message> for Logo {
         });
         frame.fill(&shape, fill);
 
-        let arc = |r: f32, from: f32, to: f32| {
-            Path::new(|b| {
-                b.arc(path::Arc {
-                    center: c,
-                    radius: r * k,
-                    start_angle: Radians(from.to_radians()),
-                    end_angle: Radians(to.to_radians()),
-                });
-            })
-        };
-        let groove = canvas::Style::Solid(mix(0.5));
-        // En tamaños chicos (la barra lateral) van menos surcos: con todos,
-        // las líneas se pegan y el disco se ve sucio.
-        let small = k < 0.05;
-        if !small {
-            // Surco de afuera: solo lo que cae adentro de la forma.
-            frame.stroke(&arc(328.0, 15.5, 260.5), line(groove, 8.0, 0.7));
-            frame.stroke(&arc(328.0, 286.0, 349.5), line(groove, 8.0, 0.7));
-        }
-        frame.stroke(&Path::circle(c, 272.0 * k), line(groove, 7.0, 0.7));
-        if !small {
-            let short = canvas::Style::Solid(Color { a: 0.8, ..a });
-            frame.stroke(&arc(216.0, 0.0, 58.0), line(short, 6.0, 0.6));
-            frame.stroke(&arc(216.0, 180.0, 236.0), line(short, 6.0, 0.6));
-        }
         // Etiqueta y eje.
         frame.stroke(
             &Path::circle(c, 144.0 * k),
@@ -709,7 +683,7 @@ impl<Message> canvas::Program<Message> for Logo {
                 ..line(canvas::Style::Solid(mix(0.85)), 10.0, 0.8)
             },
         );
-        // El borde va arriba, así tapa las puntas de los surcos.
+        // El borde va arriba, como en el original.
         frame.stroke(&shape, line(canvas::Style::Solid(a), 21.0, 1.2));
         vec![frame.into_geometry()]
     }
