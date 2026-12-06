@@ -484,7 +484,7 @@ fun AccentHalo(modifier: Modifier = Modifier, strength: Float = 0.18f) {
 }
 
 /**
- * El logo de Surco (un vinilo con la etiqueta del color de acento y la S
+ * El vinilo del reproductor (con la etiqueta del color de acento y la S
  * de dos semicírculos) girando mientras suena; en pausa queda quieto donde
  * estaba.
  */

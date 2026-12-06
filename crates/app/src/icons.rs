@@ -560,171 +560,34 @@ pub fn waves_if<'a, Message: 'a>(playing: bool) -> Element<'a, Message> {
     }
 }
 
-/// Logo de Surco: un vinilo con surcos, etiqueta y brazo del color de
-/// acento (en degradado). Es el mismo dibujo que el ícono de la app
-/// (`packaging/icons/make_icons.py`), pero sigue al tema.
-struct Logo {
-    accent: Color,
-    /// Sin degradados (tema Minimal).
-    flat: bool,
+/// Logo de Surco (`packaging/icons/surco-256.png`, que sale de
+/// `surco-logo.png` con `packaging/icons/make_icons.py`). Se decodifica una
+/// sola vez.
+fn logo_handle() -> Option<iced::widget::image::Handle> {
+    static HANDLE: std::sync::OnceLock<Option<iced::widget::image::Handle>> =
+        std::sync::OnceLock::new();
+    HANDLE
+        .get_or_init(|| {
+            let png = include_bytes!("../../../packaging/icons/surco-256.png");
+            let img = ::image::load_from_memory_with_format(png, ::image::ImageFormat::Png)
+                .ok()?
+                .into_rgba8();
+            let (w, h) = img.dimensions();
+            Some(iced::widget::image::Handle::from_rgba(w, h, img.into_raw()))
+        })
+        .clone()
 }
 
-impl Logo {
-    /// Extremos del degradado del acento: más claro arriba a la izquierda.
-    fn gradient(&self) -> (Color, Color) {
-        let a = self.accent;
-        let light = Color {
-            r: a.r + (1.0 - a.r) * 0.35,
-            g: a.g + (1.0 - a.g) * 0.35,
-            b: a.b + (1.0 - a.b) * 0.35,
-            a: 1.0,
-        };
-        let dark = Color {
-            r: a.r * 0.8,
-            g: a.g * 0.8,
-            b: a.b * 0.8,
-            a: 1.0,
-        };
-        (light, dark)
-    }
-}
-
-impl<Message> canvas::Program<Message> for Logo {
-    type State = ();
-
-    fn draw(
-        &self,
-        _state: &(),
-        renderer: &Renderer,
-        _theme: &Theme,
-        bounds: Rectangle,
-        _cursor: mouse::Cursor,
-    ) -> Vec<Geometry> {
-        use canvas::gradient::Linear;
-        let mut frame = Frame::new(renderer, bounds.size());
-        // El dibujo original es de 256×256.
-        let k = bounds.width.min(bounds.height) / 256.0;
-        let p = |x: f32, y: f32| Point::new(x * k, y * k);
-        let c = p(128.0, 128.0);
-        let disc = Color::from_rgb8(0x10, 0x13, 0x1A);
-        let label = Color::from_rgb8(0x14, 0x18, 0x20);
-        let (light, dark) = self.gradient();
-        let flat = self.flat;
-        let accent = |a: f32, b: f32, x: f32, y: f32| {
-            if flat {
-                return canvas::Style::Solid(self.accent);
-            }
-            canvas::Style::Gradient(canvas::Gradient::Linear(
-                Linear::new(p(a, b), p(x, y))
-                    .add_stop(0.0, light)
-                    .add_stop(1.0, dark),
-            ))
-        };
-        let groove = if flat {
-            canvas::Style::Solid(self.accent.scale_alpha(0.5))
-        } else {
-            canvas::Style::Gradient(canvas::Gradient::Linear(
-                Linear::new(p(40.0, 40.0), p(216.0, 216.0))
-                    .add_stop(0.0, light.scale_alpha(0.85))
-                    .add_stop(0.5, self.accent.scale_alpha(0.3))
-                    .add_stop(1.0, light.scale_alpha(0.85)),
-            ))
-        };
-        let min = 0.7;
-        let width = |w: f32| (w * k).max(min);
-
-        frame.fill(&Path::circle(c, 112.0 * k), disc);
-        frame.stroke(
-            &Path::circle(c, 112.0 * k),
-            Stroke::default()
-                .with_color(Color::from_rgb8(0x28, 0x31, 0x42))
-                .with_width(width(5.0)),
-        );
-        // Surcos (en tamaños chicos, dos).
-        let grooves: &[f32] = if k < 0.15 {
-            &[90.0, 64.0]
-        } else {
-            &[96.0, 82.0, 68.0, 54.0]
-        };
-        for &r in grooves {
-            frame.stroke(
-                &Path::circle(c, r * k),
-                Stroke {
-                    style: groove,
-                    width: width(2.0),
-                    ..Stroke::default()
-                },
-            );
-        }
-        // Etiqueta y eje.
-        frame.fill(&Path::circle(c, 36.0 * k), label);
-        frame.stroke(
-            &Path::circle(c, 36.0 * k),
-            Stroke {
-                style: accent(76.0, 76.0, 180.0, 180.0),
-                width: width(3.5).max(1.2),
-                ..Stroke::default()
-            },
-        );
-        frame.fill(&Path::circle(c, 8.0 * k), disc);
-        frame.stroke(
-            &Path::circle(c, 8.0 * k),
-            Stroke {
-                style: accent(76.0, 76.0, 180.0, 180.0),
-                width: width(3.0),
-                ..Stroke::default()
-            },
-        );
-        // Brazo.
-        let arm = Path::new(|b| {
-            b.move_to(p(196.0, 42.0));
-            b.line_to(p(187.0, 77.0));
-            b.quadratic_curve_to(p(185.6, 82.6), p(182.1, 85.4));
-            b.line_to(p(172.0, 95.0));
-        });
-        frame.stroke(
-            &arm,
-            Stroke {
-                style: accent(196.0, 42.0, 172.0, 95.0),
-                width: width(6.0).max(1.4),
-                line_cap: stroke::LineCap::Round,
-                line_join: stroke::LineJoin::Round,
-                ..Stroke::default()
-            },
-        );
-        // Cápsula: rectángulo girado -43° alrededor de (155, 96).
-        frame.with_save(|f| {
-            f.translate(iced::Vector::new(155.0 * k, 96.0 * k));
-            f.rotate(-43.0_f32.to_radians());
-            let head = Path::rounded_rectangle(
-                Point::ORIGIN,
-                iced::Size::new(19.0 * k, 10.0 * k),
-                (3.0 * k).into(),
-            );
-            f.fill(&head, label);
-            f.stroke(
-                &head,
-                Stroke::default().with_color(light).with_width(width(3.0)),
-            );
-        });
-        frame.stroke(
-            &Path::line(p(158.0, 106.0), p(153.0, 111.0)),
-            Stroke::default()
-                .with_color(light)
-                .with_width(width(3.0))
-                .with_line_cap(stroke::LineCap::Round),
-        );
-        vec![frame.into_geometry()]
-    }
-}
-
-/// Logo de Surco de `size` px, con el acento del tema.
+/// Logo de Surco de `size` px.
 pub fn logo<'a, Message: 'a>(size: f32) -> Element<'a, Message> {
-    Canvas::new(Logo {
-        accent: theme::colors().accent,
-        flat: theme::minimal(),
-    })
-    .width(Length::Fixed(size))
-    .height(Length::Fixed(size))
-    .into()
+    match logo_handle() {
+        Some(h) => iced::widget::image(h)
+            .width(Length::Fixed(size))
+            .height(Length::Fixed(size))
+            .into(),
+        None => iced::widget::Space::new()
+            .width(Length::Fixed(size))
+            .height(Length::Fixed(size))
+            .into(),
+    }
 }

@@ -1,3 +1,5 @@
+<p align="center"><img src="packaging/icons/surco-256.png" width="128" alt="Logo de Surco"></p>
+
 # Surco
 
 Surco es un reproductor de música liviano y gratuito, para la computadora y el teléfono. Pegás el link de una playlist de Spotify o de YouTube y Surco la reproduce buscando cada canción en YouTube. No hace falta cuenta de Spotify Premium ni de ningún otro servicio.
