@@ -213,7 +213,7 @@ impl LoggedPlayer {
         let response = self
             .request_player(client, session, &config, player.sts, video, &mut renewed)
             .await?;
-        let format = pick_format(&response)?;
+        let (format, ext) = pick_format(&response)?;
         let url = match self.finish_url(&player, &format).await {
             Ok(url) => url,
             // Un reproductor procesado viejo puede fallar: se procesa de nuevo.
@@ -228,7 +228,7 @@ impl LoggedPlayer {
         Ok((
             StreamInfo {
                 url,
-                ext: "m4a".into(),
+                ext: ext.into(),
                 title: response["videoDetails"]["title"]
                     .as_str()
                     .map(str::to_owned),
@@ -569,9 +569,14 @@ fn check_playable(v: &Value) -> Result<()> {
     Err(Error::Parse(format!("YouTube no da el audio: {reason}")))
 }
 
-/// El mejor audio m4a.
-fn pick_format(v: &Value) -> Result<Value> {
-    v["streamingData"]["adaptiveFormats"]
+/// El mejor audio m4a, y su extensión. Si los formatos de solo audio no
+/// traen URL (YouTube los da solo por SABR, que Surco no habla), queda el
+/// mp4 con video que sí la trae (itag 18: 360p con audio AAC). Pesa un poco
+/// más, pero AVPlayer y ExoPlayer lo reproducen igual.
+fn pick_format(v: &Value) -> Result<(Value, &'static str)> {
+    let has_url = |f: &&Value| f["url"].is_string() || f["signatureCipher"].is_string();
+    let data = &v["streamingData"];
+    let audio = data["adaptiveFormats"]
         .as_array()
         .into_iter()
         .flatten()
@@ -580,9 +585,24 @@ fn pick_format(v: &Value) -> Result<Value> {
                 .as_str()
                 .is_some_and(|m| m.starts_with("audio/mp4"))
         })
-        .filter(|f| f["url"].is_string() || f["signatureCipher"].is_string())
-        .max_by_key(|f| f["bitrate"].as_u64().unwrap_or(0))
-        .cloned()
+        .filter(has_url)
+        .max_by_key(|f| f["bitrate"].as_u64().unwrap_or(0));
+    if let Some(f) = audio {
+        return Ok((f.clone(), "m4a"));
+    }
+    data["formats"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|f| {
+            f["mimeType"]
+                .as_str()
+                .is_some_and(|m| m.starts_with("video/mp4") && m.contains("mp4a"))
+        })
+        .filter(has_url)
+        // El más liviano: del video solo se usa el audio.
+        .min_by_key(|f| f["bitrate"].as_u64().unwrap_or(u64::MAX))
+        .map(|f| (f.clone(), "mp4"))
         .ok_or_else(|| Error::Parse("YouTube no dio un audio m4a".into()))
 }
 
@@ -609,11 +629,13 @@ fn parse_tv_page(page: &str) -> Result<TvConfig> {
     let js = json_string_after(page, "jsUrl")
         .or_else(|| json_string_after(page, "PLAYER_JS_URL"))
         .ok_or_else(|| Error::Parse("la página de TV no trae el reproductor".into()))?;
-    let player_url = if js.starts_with("http") {
-        js
-    } else {
-        format!("{ORIGIN}{js}")
-    };
+    let player_url = tcl_player_url(&js).unwrap_or_else(|| {
+        if js.starts_with("http") {
+            js
+        } else {
+            format!("{ORIGIN}{js}")
+        }
+    });
     Ok(TvConfig {
         version,
         player_url,
@@ -621,6 +643,23 @@ fn parse_tv_page(page: &str) -> Result<TvConfig> {
             .or_else(|| json_string_after(page, "visitorData")),
         at: Instant::now(),
     })
+}
+
+/// El cliente de TV necesita el `signatureTimestamp` de 8 cifras de la
+/// variante "tcl" del reproductor: con el de la página de TV
+/// (`tv-player-ias`, de 5 cifras) YouTube contesta "The page needs to be
+/// reloaded". Lo mismo hace yt-dlp (`FORCE_STS_V8`).
+fn tcl_player_url(js: &str) -> Option<String> {
+    let rest = &js[js.find("/s/player/")? + "/s/player/".len()..];
+    let id = rest.split('/').next().filter(|id| {
+        !id.is_empty()
+            && id
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
+    })?;
+    Some(format!(
+        "{ORIGIN}/s/player/{id}/player_ias_tcl.vflset/en_US/base.js"
+    ))
 }
 
 /// `signatureTimestamp` del reproductor (`signatureTimestamp:20788` o
@@ -704,13 +743,34 @@ mod tests {
     }
 
     #[test]
+    fn falls_back_to_the_mp4_with_video() {
+        let audio = json!({"streamingData": {
+            "adaptiveFormats": [
+                {"itag": 140, "mimeType": "audio/mp4; codecs=\"mp4a.40.2\"", "bitrate": 130000, "url": "a"},
+                {"itag": 251, "mimeType": "audio/webm; codecs=\"opus\"", "bitrate": 150000, "url": "b"},
+            ],
+            "formats": [{"itag": 18, "mimeType": "video/mp4; codecs=\"avc1.42001E, mp4a.40.2\"", "url": "c"}],
+        }});
+        let (f, ext) = pick_format(&audio).unwrap();
+        assert_eq!((f["itag"].as_u64(), ext), (Some(140), "m4a"));
+        // Solo por SABR: los de solo audio no traen URL.
+        let sabr = json!({"streamingData": {
+            "adaptiveFormats": [{"itag": 140, "mimeType": "audio/mp4; codecs=\"mp4a.40.2\""}],
+            "formats": [{"itag": 18, "mimeType": "video/mp4; codecs=\"avc1.42001E, mp4a.40.2\"", "signatureCipher": "s=x&url=y"}],
+        }});
+        let (f, ext) = pick_format(&sabr).unwrap();
+        assert_eq!((f["itag"].as_u64(), ext), (Some(18), "mp4"));
+        assert!(pick_format(&json!({"streamingData": {}})).is_err());
+    }
+
+    #[test]
     fn reads_the_tv_page() {
         let page = r#"x"INNERTUBE_CONTEXT_CLIENT_VERSION":"7.20261202.16.00",y"jsUrl":"\/s\/player\/05692067\/tv-player-ias.vflset\/tv-player-ias.js","VISITOR_DATA":"Cgt"#;
         let c = parse_tv_page(&format!("{page}abc\"")).unwrap();
         assert_eq!(c.version, "7.20261202.16.00");
         assert_eq!(
             c.player_url,
-            "https://www.youtube.com/s/player/05692067/tv-player-ias.vflset/tv-player-ias.js"
+            "https://www.youtube.com/s/player/05692067/player_ias_tcl.vflset/en_US/base.js"
         );
         assert_eq!(c.visitor.as_deref(), Some("Cgtabc"));
     }
@@ -782,7 +842,8 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("surco-ejs-cache-{}", std::process::id()));
         let lp = LoggedPlayer::new(Arc::new(Node), dir.clone());
         let player = lp.player(&client, &config.player_url).await.unwrap();
-        assert!(player.sts > 10_000);
+        // 8 cifras: la variante "tcl" (ver `tcl_player_url`).
+        assert!(player.sts > 10_000_000, "{}", player.sts);
         let format = json!({"signatureCipher": "s=AOq0QJ8wRgIhAKr9d4OUXz3dbP4bqK8yWvF1eX9yQxw2b7Hj3yZ7Hk5QAiEAx9x0O6mJ3zQ3dE7ePbTmN0xBXcNfQ4Ld2B6sOeKkGgMs%3D&sp=sig&url=https%3A%2F%2Fr1.googlevideo.com%2Fvideoplayback%3Fitag%3D140%26n%3DOxD7cEfYn0g9rEf2Z"});
         let url = lp.finish_url(&player, &format).await.unwrap();
         assert!(

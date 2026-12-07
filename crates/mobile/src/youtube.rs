@@ -54,10 +54,10 @@ pub fn youtube_session_valid(cookies: String) -> bool {
     Session::from_header(&cookies).is_some()
 }
 
-/// Página de Google para entrar a YouTube (vuelve a youtube.com).
+/// Página de Google para entrar a YouTube (vuelve a m.youtube.com).
 #[uniffi::export]
 pub fn youtube_sign_in_url() -> String {
-    "https://accounts.google.com/ServiceLogin?service=youtube&continue=https%3A%2F%2Fwww.youtube.com%2F".into()
+    surco_provider::login::SIGN_IN_URL_MOBILE.into()
 }
 
 const NO_SESSION: &str = "Video con restricción de edad: entrá con Google en Ajustes";

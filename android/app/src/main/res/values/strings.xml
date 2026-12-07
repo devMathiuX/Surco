@@ -182,5 +182,6 @@
     <string name="youtube_warning">Aviso: Google a veces bloquea o pide verificar las cuentas que se usan desde apps que no son suyas. Si te preocupa, usá una cuenta secundaria (mayor de edad).</string>
     <string name="youtube_sign_in">Entrar con Google</string>
     <string name="youtube_connected">Conectada. Surco usa tu cuenta de Google solo para los videos con restricción de edad.</string>
+    <string name="youtube_no_session">Llegaste a YouTube pero no apareció la sesión de Google. Esperá unos segundos o cerrá y probá de nuevo. (Cookies: %1$s)</string>
     <string name="youtube_disconnect">Desconectar</string>
 </resources>

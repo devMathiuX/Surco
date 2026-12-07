@@ -64,10 +64,12 @@ fn browser_label(b: &str) -> &'static str {
 }
 
 /// Página de Google para entrar a YouTube (vuelve a youtube.com).
-const SIGN_IN_URL: &str =
-    "https://accounts.google.com/ServiceLogin?service=youtube&continue=https%3A%2F%2Fwww.youtube.com%2F";
+const SIGN_IN_URL: &str = surco_provider::login::SIGN_IN_URL;
 /// Cada cuánto se vuelve a mirar si ya entró, con el navegador abierto.
 const POLL_EVERY: std::time::Duration = std::time::Duration::from_secs(4);
+/// En Windows y macOS se entra en una ventana de Google dentro de Surco
+/// (ver `google_login`); en Linux se busca la sesión en los navegadores.
+const IN_APP: bool = cfg!(any(windows, target_os = "macos"));
 /// Volver a mirar solo (en macOS no: ver `Scanned`).
 const AUTO_POLL: bool = !cfg!(target_os = "macos");
 /// Hasta cuándo se espera que entre.
@@ -84,6 +86,9 @@ pub enum YouTubeMsg {
     Scanned(u64, Option<&'static str>),
     /// Volver a buscar mientras se espera que entre en el navegador.
     Poll(u64),
+    /// Se cerró la ventana de Google: la sesión ya guardada cifrada, o
+    /// `None` si la cerró sin entrar.
+    WindowDone(Result<Option<String>, String>),
     /// Dejar de esperar.
     Cancel,
     PickFile,
@@ -102,6 +107,34 @@ pub struct YouTube {
     /// Sube con cada "Entrar con Google" o "Cancelar": las búsquedas viejas
     /// no cuentan.
     scan_gen: u64,
+}
+
+/// Abre la ventana de Google (`surco --entrar-con-google`), espera a que
+/// la persona entre o la cierre, y guarda la sesión cifrada.
+async fn sign_in_window() -> Result<Option<String>, String> {
+    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    let out = tokio::process::Command::new(exe)
+        .arg("--entrar-con-google")
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .kill_on_drop(true)
+        .output()
+        .await
+        .map_err(|e| e.to_string())?;
+    let jar = String::from_utf8_lossy(&out.stdout).into_owned();
+    if jar.trim().is_empty() {
+        // Solo lo que escribió Surco (la vista web puede escribir otras cosas).
+        let err = String::from_utf8_lossy(&out.stderr);
+        if let Some(last) = err.lines().rev().find_map(|l| l.strip_prefix("surco: ")) {
+            return Err(last.chars().take(300).collect());
+        }
+        return Ok(None);
+    }
+    tokio::task::spawn_blocking(move || save_file(&jar))
+        .await
+        .map_err(|e| e.to_string())?
+        .map(|saved| saved.or(Some(String::new())))
 }
 
 /// Busca en todos los navegadores a la vez cuál tiene una sesión de
@@ -333,6 +366,40 @@ impl Surco {
                     .into(),
                 );
             }
+            YouTubeMsg::SignIn if IN_APP => {
+                y.busy = true;
+                y.error = None;
+                return Task::perform(sign_in_window(), |r| {
+                    Message::YouTube(YouTubeMsg::WindowDone(r))
+                });
+            }
+            YouTubeMsg::WindowDone(r) => {
+                y.busy = false;
+                match r {
+                    Ok(Some(jar)) if !jar.is_empty() => {
+                        y.login = Some(Login::Jar(jar));
+                        self.save_setting(SETTING, FILE_SETTING);
+                        self.apply_youtube_login();
+                    }
+                    // Entró pero la sesión no tenía lo de YouTube.
+                    Ok(Some(_)) => {
+                        y.error = Some(tr!(
+                            "Entraste, pero YouTube no abrió la sesión. Probá de nuevo o cargá un cookies.txt.",
+                            "You signed in, but YouTube didn't open the session. Try again or load a cookies.txt."
+                        )
+                        .into());
+                    }
+                    // Cerró la ventana sin entrar.
+                    Ok(None) => {}
+                    Err(e) => {
+                        tracing::warn!(error = %e, "ventana para entrar con Google");
+                        y.error = Some(trf!(
+                            "No se pudo conectar con Google ({e}). Probá de nuevo o cargá un cookies.txt.",
+                            "Couldn't connect with Google ({e}). Try again or load a cookies.txt.",
+                        ));
+                    }
+                }
+            }
             YouTubeMsg::SignIn => {
                 let Some(p) = self.provider.clone() else {
                     y.error = Some(
@@ -442,6 +509,7 @@ impl Surco {
                 );
             }
             YouTubeMsg::FileSaved(Ok(Some(jar))) => {
+                // Si antes estaba conectada desde un navegador, pasa a esto.
                 y.login = Some(Login::Jar(jar));
                 y.error = None;
                 self.save_setting(SETTING, FILE_SETTING);
@@ -563,15 +631,31 @@ impl Surco {
                     .style(theme::primary_button),
             ]
             .push(
-                y.busy
-                    .then(|| small(tr!("Buscando tu sesión…", "Looking for your session…").into())),
+                y.busy.then(|| {
+                    small(
+                        if IN_APP {
+                            tr!(
+                                "Entrá con tu cuenta en la ventana de Google que se abrió. Surco se conecta cuando llegues a YouTube.",
+                                "Sign in with your account in the Google window that just opened. Surco connects once you reach YouTube."
+                            )
+                        } else {
+                            tr!("Buscando tu sesión…", "Looking for your session…")
+                        }
+                        .into(),
+                    )
+                }),
             )
             .spacing(12)
             .align_y(Alignment::Center)
             .into()
         };
         let other = small(
-            if cfg!(windows) {
+            if IN_APP {
+                tr!(
+                    "¿Google no te deja entrar desde la ventana? Exportá las cookies de youtube.com a un cookies.txt con una extensión del navegador (en una ventana privada, y cerrala después) y cargalo:",
+                    "Google won't let you sign in from the window? Export the youtube.com cookies to a cookies.txt with a browser extension (in a private window, then close it) and load it:"
+                )
+            } else if cfg!(windows) {
                 tr!(
                     "En Windows, Surco lee la sesión solo de Firefox (Chrome y Edge no lo dejan). Si usás otro, exportá las cookies de youtube.com a un cookies.txt con una extensión (en una ventana privada, y cerrala después) y cargalo:",
                     "On Windows, Surco can only read the session from Firefox (Chrome and Edge don't allow it). If you use another, export the youtube.com cookies to a cookies.txt with an extension (in a private window, then close it) and load it:"
@@ -606,6 +690,52 @@ fn forget_file_only() {
     }
 }
 
+/// ¿La URL es de YouTube (`youtube.com` o un subdominio)?
+#[cfg_attr(not(any(windows, target_os = "macos")), allow(dead_code))]
+pub(crate) fn is_youtube(url: &str) -> bool {
+    host_of(url).is_some_and(|h| h == "youtube.com" || h.ends_with(".youtube.com"))
+}
+
+fn host_of(url: &str) -> Option<String> {
+    let rest = url.split_once("://")?.1;
+    let host = rest.split(['/', '?', '#']).next()?;
+    Some(host.split(':').next()?.to_ascii_lowercase())
+}
+
+/// Una cookie de la vista web, para pasarla a `cookies.txt`.
+#[cfg_attr(not(any(windows, target_os = "macos")), allow(dead_code))]
+pub(crate) struct JarCookie<'a> {
+    pub name: &'a str,
+    pub value: &'a str,
+    pub domain: Option<&'a str>,
+    pub path: Option<&'a str>,
+    pub secure: bool,
+    pub http_only: bool,
+    /// Vencimiento (segundos Unix); `None` dura la sesión.
+    pub expires: Option<i64>,
+}
+
+/// Una línea de `cookies.txt` (Netscape), el formato que lee yt-dlp.
+#[cfg_attr(not(any(windows, target_os = "macos")), allow(dead_code))]
+pub(crate) fn netscape_line(c: &JarCookie<'_>) -> String {
+    // Una cookie con dominio (`youtube.com` o `.youtube.com`) vale también
+    // para los subdominios; sin dominio, solo para la página que la puso.
+    let (domain, subdomains) = match c.domain {
+        Some(d) if d.starts_with('.') => (d.to_owned(), "TRUE"),
+        Some(d) => (format!(".{d}"), "TRUE"),
+        None => ("www.youtube.com".to_owned(), "FALSE"),
+    };
+    format!(
+        "{}{domain}\t{subdomains}\t{}\t{}\t{}\t{}\t{}\n",
+        if c.http_only { "#HttpOnly_" } else { "" },
+        c.path.unwrap_or("/"),
+        if c.secure { "TRUE" } else { "FALSE" },
+        c.expires.unwrap_or(0).max(0),
+        c.name,
+        c.value,
+    )
+}
+
 #[cfg(test)]
 #[allow(clippy::unwrap_used)]
 mod tests {
@@ -633,6 +763,41 @@ mod tests {
         assert_eq!(load(Some("navegador:netscape".into())).unwrap(), None);
         assert_eq!(load(Some(String::new())).unwrap(), None);
         assert_eq!(load(None).unwrap(), None);
+    }
+
+    #[test]
+    fn recognizes_youtube() {
+        assert!(is_youtube("https://www.youtube.com/"));
+        assert!(is_youtube("https://m.youtube.com/?app=m"));
+        assert!(!is_youtube(
+            "https://accounts.google.com/ServiceLogin?continue=https://www.youtube.com"
+        ));
+        assert!(!is_youtube("https://notyoutube.com/"));
+    }
+
+    #[test]
+    fn builds_cookies_txt() {
+        let line = |name, value, domain, http_only| {
+            netscape_line(&JarCookie {
+                name,
+                value,
+                domain,
+                path: None,
+                secure: true,
+                http_only,
+                expires: Some(1_900_000_000),
+            })
+        };
+        let jar = format!(
+            "{}{}",
+            line("LOGIN_INFO", "abc", Some(".youtube.com"), true),
+            line("SAPISID", "x/y", Some("youtube.com"), false)
+        );
+        assert!(
+            jar.contains("#HttpOnly_.youtube.com\tTRUE\t/\tTRUE\t1900000000\tLOGIN_INFO\tabc\n")
+        );
+        assert!(jar.contains(".youtube.com\tTRUE\t/\tTRUE\t1900000000\tSAPISID\tx/y\n"));
+        assert!(is_logged_in(&jar));
     }
 
     #[test]

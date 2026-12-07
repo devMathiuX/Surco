@@ -11,6 +11,8 @@ mod bar;
 mod covers;
 mod errors;
 mod favorites;
+#[cfg(any(windows, target_os = "macos"))]
+mod google_login;
 mod gpu;
 mod greeting;
 mod home;
@@ -76,6 +78,12 @@ static START_LINK: OnceLock<String> = OnceLock::new();
 static AUDIO_CACHE: std::sync::Mutex<Option<AudioCache>> = std::sync::Mutex::new(None);
 
 fn main() -> anyhow::Result<()> {
+    // `surco --entrar-con-google`: solo la ventana de Google (la abre Surco
+    // desde Ajustes y lee la sesión de la salida).
+    #[cfg(any(windows, target_os = "macos"))]
+    if std::env::args().any(|a| a == google_login::ARG) {
+        return google_login::run();
+    }
     // Antes de abrir otros hilos: en Linux la zona horaria solo se puede
     // leer así mientras hay un único hilo.
     greeting::init();

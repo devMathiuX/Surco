@@ -33,6 +33,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import io.github.devmathiux.surco.core.youtubeSessionValid
 import io.github.devmathiux.surco.core.youtubeSignInUrl
 import io.github.devmathiux.surco.ui.P
@@ -63,6 +66,13 @@ class YoutubeLoginActivity : ComponentActivity() {
                         Text(stringResource(R.string.youtube_sign_in), color = P.text)
                     }
                     if (loading) LinearProgressIndicator(Modifier.fillMaxWidth(), color = P.accent)
+                    missing?.let {
+                        Text(
+                            stringResource(R.string.youtube_no_session, it),
+                            color = P.text,
+                            modifier = Modifier.fillMaxWidth().background(P.raised).padding(12.dp),
+                        )
+                    }
                     AndroidView(
                         modifier = Modifier.fillMaxSize(),
                         factory = { ctx ->
@@ -87,6 +97,7 @@ class YoutubeLoginActivity : ComponentActivity() {
                                     }
                                 }
                                 loadUrl(youtubeSignInUrl())
+                                webView = this
                             }
                         },
                     )
@@ -96,13 +107,51 @@ class YoutubeLoginActivity : ComponentActivity() {
     }
 
     private var done = false
+    private var webView: WebView? = null
+    /// Cuándo llegó a YouTube por primera vez.
+    private var reachedYoutube = 0L
+    /// Llegó a YouTube y la sesión no aparece: qué cookies hay (solo nombres).
+    private var missing by mutableStateOf<String?>(null)
+
+    override fun onPostCreate(savedInstanceState: Bundle?) {
+        super.onPostCreate(savedInstanceState)
+        // Las cookies pueden aparecer un rato después de que carga la página,
+        // y m.youtube.com navega sin recargar: se mira cada segundo.
+        lifecycleScope.launch {
+            while (!done) {
+                delay(1000)
+                webView?.url?.let { checkSession(it) }
+            }
+        }
+    }
+
+    override fun onDestroy() {
+        webView = null
+        super.onDestroy()
+    }
 
     private fun checkSession(url: String) {
         if (done) return
+        val cookies = CookieManager.getInstance().getCookie("https://www.youtube.com")
+        if (cookies != null && youtubeSessionValid(cookies)) {
+            saveSession(cookies)
+            return
+        }
         val host = Uri.parse(url).host ?: return
         if (host != "youtube.com" && !host.endsWith(".youtube.com")) return
-        val cookies = CookieManager.getInstance().getCookie("https://www.youtube.com") ?: return
-        if (!youtubeSessionValid(cookies)) return
+        val now = System.currentTimeMillis()
+        if (reachedYoutube == 0L) reachedYoutube = now
+        if (now - reachedYoutube > 15_000) {
+            missing = cookies.orEmpty().split(";")
+                .map { it.substringBefore("=").trim() }
+                .filter { it.isNotEmpty() }
+                .distinct().sorted()
+                .joinToString(", ")
+                .ifEmpty { "-" }
+        }
+    }
+
+    private fun saveSession(cookies: String) {
         done = true
         CookieManager.getInstance().flush()
         YoutubeSession.save(this, cookies)
