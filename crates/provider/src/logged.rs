@@ -213,7 +213,7 @@ impl LoggedPlayer {
         let response = self
             .request_player(client, session, &config, player.sts, video, &mut renewed)
             .await?;
-        let format = pick_format(&response)?;
+        let (format, ext) = pick_format(&response)?;
         let url = match self.finish_url(&player, &format).await {
             Ok(url) => url,
             // Un reproductor procesado viejo puede fallar: se procesa de nuevo.
@@ -228,7 +228,7 @@ impl LoggedPlayer {
         Ok((
             StreamInfo {
                 url,
-                ext: "m4a".into(),
+                ext: ext.into(),
                 title: response["videoDetails"]["title"]
                     .as_str()
                     .map(str::to_owned),
@@ -569,9 +569,14 @@ fn check_playable(v: &Value) -> Result<()> {
     Err(Error::Parse(format!("YouTube no da el audio: {reason}")))
 }
 
-/// El mejor audio m4a.
-fn pick_format(v: &Value) -> Result<Value> {
-    v["streamingData"]["adaptiveFormats"]
+/// El mejor audio m4a, y su extensión. Si los formatos de solo audio no
+/// traen URL (YouTube los da solo por SABR, que Surco no habla), queda el
+/// mp4 con video que sí la trae (itag 18: 360p con audio AAC). Pesa un poco
+/// más, pero AVPlayer y ExoPlayer lo reproducen igual.
+fn pick_format(v: &Value) -> Result<(Value, &'static str)> {
+    let has_url = |f: &&Value| f["url"].is_string() || f["signatureCipher"].is_string();
+    let data = &v["streamingData"];
+    let audio = data["adaptiveFormats"]
         .as_array()
         .into_iter()
         .flatten()
@@ -580,9 +585,24 @@ fn pick_format(v: &Value) -> Result<Value> {
                 .as_str()
                 .is_some_and(|m| m.starts_with("audio/mp4"))
         })
-        .filter(|f| f["url"].is_string() || f["signatureCipher"].is_string())
-        .max_by_key(|f| f["bitrate"].as_u64().unwrap_or(0))
-        .cloned()
+        .filter(has_url)
+        .max_by_key(|f| f["bitrate"].as_u64().unwrap_or(0));
+    if let Some(f) = audio {
+        return Ok((f.clone(), "m4a"));
+    }
+    data["formats"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|f| {
+            f["mimeType"]
+                .as_str()
+                .is_some_and(|m| m.starts_with("video/mp4") && m.contains("mp4a"))
+        })
+        .filter(has_url)
+        // El más liviano: del video solo se usa el audio.
+        .min_by_key(|f| f["bitrate"].as_u64().unwrap_or(u64::MAX))
+        .map(|f| (f.clone(), "mp4"))
         .ok_or_else(|| Error::Parse("YouTube no dio un audio m4a".into()))
 }
 
@@ -720,6 +740,27 @@ mod tests {
         assert!(!s.header().contains("OTRA"));
         assert!(s.is_logged_in());
         assert!(!s.absorb(&h));
+    }
+
+    #[test]
+    fn falls_back_to_the_mp4_with_video() {
+        let audio = json!({"streamingData": {
+            "adaptiveFormats": [
+                {"itag": 140, "mimeType": "audio/mp4; codecs=\"mp4a.40.2\"", "bitrate": 130000, "url": "a"},
+                {"itag": 251, "mimeType": "audio/webm; codecs=\"opus\"", "bitrate": 150000, "url": "b"},
+            ],
+            "formats": [{"itag": 18, "mimeType": "video/mp4; codecs=\"avc1.42001E, mp4a.40.2\"", "url": "c"}],
+        }});
+        let (f, ext) = pick_format(&audio).unwrap();
+        assert_eq!((f["itag"].as_u64(), ext), (Some(140), "m4a"));
+        // Solo por SABR: los de solo audio no traen URL.
+        let sabr = json!({"streamingData": {
+            "adaptiveFormats": [{"itag": 140, "mimeType": "audio/mp4; codecs=\"mp4a.40.2\""}],
+            "formats": [{"itag": 18, "mimeType": "video/mp4; codecs=\"avc1.42001E, mp4a.40.2\"", "signatureCipher": "s=x&url=y"}],
+        }});
+        let (f, ext) = pick_format(&sabr).unwrap();
+        assert_eq!((f["itag"].as_u64(), ext), (Some(18), "mp4"));
+        assert!(pick_format(&json!({"streamingData": {}})).is_err());
     }
 
     #[test]
