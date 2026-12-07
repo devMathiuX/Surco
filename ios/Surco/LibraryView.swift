@@ -1,7 +1,7 @@
 import SwiftUI
 import UIKit
 
-/// Biblioteca: importar por link y las playlists (propias, importadas, favoritas).
+/// Biblioteca: las playlists (propias, importadas, favoritas) y, abajo, importar por link.
 struct LibraryView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.palette) private var p
@@ -23,9 +23,11 @@ struct LibraryView: View {
                 } else {
                     ScrollView {
                         LazyVStack(alignment: .leading, spacing: 10) {
-                            importCard
                             tabs
                             list
+                            // Importar va abajo de las playlists: lo de
+                            // todos los días queda arriba.
+                            importCard.padding(.top, 10)
                         }
                         .padding(.bottom, 16)
                     }

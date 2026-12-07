@@ -107,17 +107,34 @@ func errorIcon(_ text: String) -> String? {
 struct ErrorNote: View {
     @Environment(\.palette) private var p
     let text: String
+    @State private var showAll = false
 
     var body: some View {
         HStack(spacing: 8) {
             Image(systemName: errorIcon(text) ?? "exclamationmark.circle")
-            Text(text)
+            Text(text).lineLimit(2)
         }
         .font(.subheadline)
         .foregroundStyle(p.secondary)
         .multilineTextAlignment(.center)
+        .fixedSize(horizontal: false, vertical: true)
         .padding(.horizontal, 14)
         .padding(.vertical, 8)
         .surface(p.raised, in: Capsule())
+        .contentShape(Capsule())
+        // Si no entra, tocándolo se ve entero (y se puede copiar).
+        .onTapGesture { showAll = true }
+        .sheet(isPresented: $showAll) {
+            ScrollView {
+                Text(text)
+                    .font(.body)
+                    .foregroundStyle(p.text)
+                    .textSelection(.enabled)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(20)
+            }
+            .presentationDetents([.medium])
+            .presentationDragIndicator(.visible)
+        }
     }
 }

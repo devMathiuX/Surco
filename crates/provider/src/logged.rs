@@ -609,11 +609,13 @@ fn parse_tv_page(page: &str) -> Result<TvConfig> {
     let js = json_string_after(page, "jsUrl")
         .or_else(|| json_string_after(page, "PLAYER_JS_URL"))
         .ok_or_else(|| Error::Parse("la página de TV no trae el reproductor".into()))?;
-    let player_url = if js.starts_with("http") {
-        js
-    } else {
-        format!("{ORIGIN}{js}")
-    };
+    let player_url = tcl_player_url(&js).unwrap_or_else(|| {
+        if js.starts_with("http") {
+            js
+        } else {
+            format!("{ORIGIN}{js}")
+        }
+    });
     Ok(TvConfig {
         version,
         player_url,
@@ -621,6 +623,23 @@ fn parse_tv_page(page: &str) -> Result<TvConfig> {
             .or_else(|| json_string_after(page, "visitorData")),
         at: Instant::now(),
     })
+}
+
+/// El cliente de TV necesita el `signatureTimestamp` de 8 cifras de la
+/// variante "tcl" del reproductor: con el de la página de TV
+/// (`tv-player-ias`, de 5 cifras) YouTube contesta "The page needs to be
+/// reloaded". Lo mismo hace yt-dlp (`FORCE_STS_V8`).
+fn tcl_player_url(js: &str) -> Option<String> {
+    let rest = &js[js.find("/s/player/")? + "/s/player/".len()..];
+    let id = rest.split('/').next().filter(|id| {
+        !id.is_empty()
+            && id
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
+    })?;
+    Some(format!(
+        "{ORIGIN}/s/player/{id}/player_ias_tcl.vflset/en_US/base.js"
+    ))
 }
 
 /// `signatureTimestamp` del reproductor (`signatureTimestamp:20788` o
@@ -710,7 +729,7 @@ mod tests {
         assert_eq!(c.version, "7.20261202.16.00");
         assert_eq!(
             c.player_url,
-            "https://www.youtube.com/s/player/05692067/tv-player-ias.vflset/tv-player-ias.js"
+            "https://www.youtube.com/s/player/05692067/player_ias_tcl.vflset/en_US/base.js"
         );
         assert_eq!(c.visitor.as_deref(), Some("Cgtabc"));
     }
@@ -782,7 +801,8 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("surco-ejs-cache-{}", std::process::id()));
         let lp = LoggedPlayer::new(Arc::new(Node), dir.clone());
         let player = lp.player(&client, &config.player_url).await.unwrap();
-        assert!(player.sts > 10_000);
+        // 8 cifras: la variante "tcl" (ver `tcl_player_url`).
+        assert!(player.sts > 10_000_000, "{}", player.sts);
         let format = json!({"signatureCipher": "s=AOq0QJ8wRgIhAKr9d4OUXz3dbP4bqK8yWvF1eX9yQxw2b7Hj3yZ7Hk5QAiEAx9x0O6mJ3zQ3dE7ePbTmN0xBXcNfQ4Ld2B6sOeKkGgMs%3D&sp=sig&url=https%3A%2F%2Fr1.googlevideo.com%2Fvideoplayback%3Fitag%3D140%26n%3DOxD7cEfYn0g9rEf2Z"});
         let url = lp.finish_url(&player, &format).await.unwrap();
         assert!(
