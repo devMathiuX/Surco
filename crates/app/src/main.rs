@@ -377,6 +377,8 @@ struct Surco {
     hidden: Option<window::Id>,
     /// Barra de título propia (ver `titlebar`).
     title: titlebar::TitleState,
+    /// Playlist de un link esperando que se elija seguirla o copiarla.
+    share_choice: Option<surco_storage::share::Shared>,
 }
 
 /// Qué lista se está arrastrando.
@@ -469,6 +471,15 @@ enum Message {
     /// Se abrió Surco otra vez: la ventana que ya estaba pasa al frente.
     ShowWindow,
     SharedOpened(share::OpenedResult),
+    /// Qué hacer con la playlist de un link: seguirla (`true`), guardar una
+    /// copia (`false`) o nada (`None`).
+    ShareChoice(Option<bool>),
+    /// Una playlist seguida pasa a ser copia propia.
+    KeepCopy(usize),
+    /// Llegó lo nuevo de las playlists que se siguen.
+    FollowedFetched(share::FollowedResult),
+    /// Terminó de volver a subir las playlists compartidas que cambiaron.
+    Reshared(Box<share::Reshared>),
     FocusImport,
     PlayTrack(usize, usize),
     Resolved(String, Result<Match, String>),
@@ -712,6 +723,7 @@ impl Surco {
             tray: tray::create(),
             hidden: None,
             title: titlebar::TitleState::default(),
+            share_choice: None,
         };
         state.restore();
         state.load_settings();
@@ -733,6 +745,8 @@ impl Surco {
         let ytdlp = state.refresh_ytdlp();
         let deno = state.refresh_deno();
         let youtube = state.load_youtube();
+        // Lo nuevo de las playlists que se siguen.
+        let followed = state.refresh_followed();
         (
             state,
             Task::batch([
@@ -750,6 +764,7 @@ impl Surco {
                     Some(code) => Task::done(Message::OpenShared(code.clone())),
                     None => Task::none(),
                 },
+                followed,
             ]),
         )
     }
@@ -906,6 +921,10 @@ impl Surco {
             }
             Message::ShowWindow => return self.bring_to_front(),
             Message::SharedOpened(r) => return self.on_shared_opened(r),
+            Message::ShareChoice(follow) => return self.on_share_choice(follow),
+            Message::KeepCopy(i) => self.keep_copy(i),
+            Message::FollowedFetched(r) => return self.on_followed_fetched(r),
+            Message::Reshared(r) => self.on_reshared(*r),
             Message::SelectPlaylist(None) => return self.go_home(),
             Message::SelectPlaylist(Some(i)) => {
                 if self.renaming.as_ref().is_some_and(|(r, _)| *r != i) {

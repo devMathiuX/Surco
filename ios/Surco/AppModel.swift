@@ -115,9 +115,50 @@ final class AppModel {
         reload()
     }
 
+    /// Link de una playlist compartida de Surco esperando que se elija
+    /// seguirla o guardar una copia (ver `ContentView`).
+    var pendingShare: String?
+
+    /// Eligió qué hacer con el link: `follow` la sigue (se actualiza sola),
+    /// si no queda una copia propia. Después se abre.
+    func openShared(_ link: String, follow: Bool) async {
+        guard let core else { return }
+        importing = true
+        defer { importing = false }
+        do {
+            let result = try await core.openShared(link: link, follow: follow)
+            reload()
+            notice = trf("imported", result.playlist.name, Int(result.playlist.trackCount))
+            openRequest = result.playlist.id
+        } catch {
+            notice = message(error, context: tr("import_failed"))
+        }
+    }
+
+    /// Una playlist que se sigue pasa a ser copia propia (se puede editar).
+    func keepCopy(_ id: String) {
+        try? core?.keepCopy(id: id)
+        reload()
+        notice = tr("kept_copy")
+    }
+
+    /// Al abrir la app: trae lo nuevo de las playlists que se siguen.
+    func refreshFollowed() async {
+        guard let core, let r = try? await core.refreshFollowed() else { return }
+        if r.changed { reload() }
+        if !r.gone.isEmpty {
+            notice = trf("followed_gone", r.gone.joined(separator: "», «"))
+        }
+    }
+
     /// Importa una playlist de Spotify o de YouTube por su link.
     func importPlaylist(_ link: String) async -> PlaylistSummary? {
         guard let core, !link.isEmpty else { return nil }
+        // Link de Surco: primero se elige seguirla o copiarla.
+        if core.isSharedLink(link: link) {
+            pendingShare = link
+            return nil
+        }
         importing = true
         defer { importing = false }
         do {
@@ -150,9 +191,7 @@ final class AppModel {
     /// Abrió un link de playlist compartida (surco://p/…): la suma y la abre.
     func openLink(_ url: URL) async {
         guard let core, core.isSharedLink(link: url.absoluteString) else { return }
-        if let playlist = await importPlaylist(url.absoluteString) {
-            openRequest = playlist.id
-        }
+        pendingShare = url.absoluteString
     }
 
     func delete(_ id: String) {

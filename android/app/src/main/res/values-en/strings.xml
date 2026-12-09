@@ -184,4 +184,12 @@
     <string name="youtube_connected">Connected. Surco uses your Google account only for age-restricted videos.</string>
     <string name="youtube_no_session">You reached YouTube but the Google session didn\'t show up. Wait a few seconds, or close this and try again. (Cookies: %1$s)</string>
     <string name="youtube_disconnect">Disconnect</string>
+    <string name="shared_choice_title">Shared playlist</string>
+    <string name="shared_choice_message">If you follow it, it updates with what its owner changes. If you save a copy, it becomes your playlist and you can edit it.</string>
+    <string name="shared_follow">Follow it</string>
+    <string name="shared_copy">Save a copy</string>
+    <string name="followed_hint">You follow it: it updates with what its owner changes.</string>
+    <string name="keep_copy">Save a copy</string>
+    <string name="kept_copy">It\'s your copy now: it no longer updates and you can edit it.</string>
+    <string name="followed_gone">“%1$s” isn\'t shared anymore: it stays as your copy and no longer updates.</string>
 </resources>

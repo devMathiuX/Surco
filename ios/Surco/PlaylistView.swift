@@ -88,7 +88,13 @@ struct PlaylistView: View {
 
     private var menu: some View {
         Menu {
-            if (detail?.songs.count ?? 0) > 1 {
+            if detail?.followed == true {
+                Button(tr("keep_copy"), systemImage: "square.on.square") {
+                    model.keepCopy(id)
+                    load()
+                }
+            }
+            if detail?.editable == true, (detail?.songs.count ?? 0) > 1 {
                 Menu {
                     ForEach([SortOrder.title, .artist, .album, .duration, .reverse], id: \.self) { order in
                         Button(sortLabel(order)) {
@@ -104,7 +110,7 @@ struct PlaylistView: View {
                     Label(tr("sort"), systemImage: "arrow.up.arrow.down")
                 }
             }
-            if detail?.songs.isEmpty == false {
+            if detail?.songs.isEmpty == false, detail?.followed != true {
                 Button(tr("share_link"), systemImage: "square.and.arrow.up") {
                     Task { await share() }
                 }
@@ -112,9 +118,11 @@ struct PlaylistView: View {
             if id != "favoritos" {
                 // Cualquier playlist se puede renombrar (también las
                 // importadas), menos favoritas.
-                Button(tr("rename"), systemImage: "pencil") {
-                    newName = detail?.name ?? ""
-                    renaming = true
+                if detail?.followed != true {
+                    Button(tr("rename"), systemImage: "pencil") {
+                        newName = detail?.name ?? ""
+                        renaming = true
+                    }
                 }
                 Button(tr("remove"), systemImage: "trash", role: .destructive) { confirmRemove = true }
             }
@@ -188,7 +196,10 @@ struct PlaylistView: View {
             }
             .padding(.horizontal, 20)
         }
-        recommendations(detail)
+        // Las seguidas no se editan: agregar recomendadas no aplica.
+        if !detail.followed {
+            recommendations(detail)
+        }
     }
 
     /// Buscador dentro de la playlist: título, artista o álbum, sin
@@ -233,6 +244,19 @@ struct PlaylistView: View {
                 .shadow(color: p.glow ? p.accent.opacity(0.3) : .clear, radius: 24)
             Text(title(d)).font(.title2.bold()).multilineTextAlignment(.center).foregroundStyle(p.text)
             Text(songsCount(d.songs.count)).font(.subheadline).foregroundStyle(p.secondary)
+            if d.followed {
+                // La seguís: se actualiza sola; para editarla, una copia.
+                VStack(spacing: 8) {
+                    Text(tr("followed_hint")).font(.footnote).foregroundStyle(p.secondary)
+                        .multilineTextAlignment(.center)
+                    Button(tr("keep_copy")) {
+                        model.keepCopy(d.id)
+                        load()
+                    }
+                    .font(.subheadline)
+                    .foregroundStyle(p.accent)
+                }
+            }
             HStack(spacing: 12) {
                 PillButton(title: tr("play_all"), icon: "play.fill") { play(d, from: 0) }
                 Button {

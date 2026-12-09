@@ -86,7 +86,7 @@ impl Core {
             return Err(SurcoError::Invalid("falta el video".into()));
         }
         let track = track_from(&SearchResult::from(video.clone()));
-        let mut stored = self.stored(&id)?;
+        let mut stored = self.editable(&id)?;
         if stored.playlist.tracks.iter().any(|t| same_song(t, &track)) {
             return Ok(false);
         }

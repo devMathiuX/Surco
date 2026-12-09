@@ -11,7 +11,7 @@ use surco_core::{format_duration, Playlist, Track};
 use crate::i18n::{self, Lang};
 use crate::icons::{self, Kind};
 use crate::playback::TrackRes;
-use crate::playlists::{OWN_SOURCE, RENAME_INPUT};
+use crate::playlists::{FOLLOWED_SOURCE, OWN_SOURCE, RENAME_INPUT};
 use crate::settings::{Change, Precache};
 use crate::{skeleton, theme, DragList, Message, Screen, Surco, FILTER_INPUT, IMPORT_INPUT};
 
@@ -105,6 +105,8 @@ impl Surco {
             Some(card)
         } else if let Some(card) = self.view_update() {
             Some(card)
+        } else if let Some(shared) = &self.share_choice {
+            Some(self.view_share_choice(shared))
         } else if let Some(i) = self.confirm_remove {
             Some(self.view_confirm_remove(i))
         } else if let Some(card) = self
@@ -656,6 +658,11 @@ impl Surco {
             )
             .to_owned(),
             OWN_SOURCE => tr!("playlist tuya", "your playlist").to_owned(),
+            FOLLOWED_SOURCE => tr!(
+                "la seguís: se actualiza sola con lo que cambie quien la compartió",
+                "you follow it: it updates with what its owner changes"
+            )
+            .to_owned(),
             _ if !i18n::en() => format!("importada desde {source}"),
             // Los nombres de origen se guardan en español (los da el importador).
             _ => {
@@ -691,6 +698,7 @@ impl Surco {
                 }
             ));
         }
+        let followed = source == FOLLOWED_SOURCE;
         let name: Element<'_, Message> = match &self.renaming {
             Some((r, value)) if *r == index => row![
                 text_input(tr!("Nombre de la playlist", "Playlist name"), value)
@@ -708,6 +716,10 @@ impl Surco {
             .spacing(8)
             .align_y(Alignment::Center)
             .into(),
+            _ if followed => text(&p.name)
+                .size(theme::SIZE_L)
+                .wrapping(text::Wrapping::None)
+                .into(),
             _ => row![
                 text(&p.name)
                     .size(theme::SIZE_L)
@@ -742,7 +754,19 @@ impl Surco {
             .into()
         };
         let mut actions = row![].spacing(4).align_y(Alignment::Center);
-        if p.tracks.len() > 1 {
+        if followed {
+            actions = actions.push(tip(
+                button(text(tr!("Guardar copia", "Save a copy")).size(theme::SIZE_S))
+                    .on_press(Message::KeepCopy(index))
+                    .padding([6, 10])
+                    .style(theme::ghost_button)
+                    .into(),
+                tr!(
+                    "Deja de actualizarse y la podés editar",
+                    "Stops updating and you can edit it"
+                ),
+            ));
+        } else if p.tracks.len() > 1 {
             actions = actions.push(
                 button(text(tr!("Ordenar", "Sort")).size(theme::SIZE_S))
                     .on_press(Message::SortMenu(Some(index)))
@@ -750,18 +774,20 @@ impl Surco {
                     .style(theme::ghost_button),
             );
         }
-        actions = actions.push(tip(
-            button(icons::icon(
-                Kind::Share,
-                theme::colors().text_secondary,
-                16.0,
-            ))
-            .on_press(Message::SharePlaylist(index))
-            .padding(7)
-            .style(theme::icon_button)
-            .into(),
-            tr!("Compartir link", "Share link"),
-        ));
+        if !followed {
+            actions = actions.push(tip(
+                button(icons::icon(
+                    Kind::Share,
+                    theme::colors().text_secondary,
+                    16.0,
+                ))
+                .on_press(Message::SharePlaylist(index))
+                .padding(7)
+                .style(theme::icon_button)
+                .into(),
+                tr!("Compartir link", "Share link"),
+            ));
+        }
         actions = actions.push(tip(
             button(icons::icon(
                 Kind::Close,
@@ -787,7 +813,7 @@ impl Surco {
 
         let query = self.filter.as_deref().unwrap_or("");
         // Mover canciones arrastrando: solo con la lista completa (sin filtro).
-        let can_drag = query.trim().is_empty() && p.tracks.len() > 1;
+        let can_drag = query.trim().is_empty() && p.tracks.len() > 1 && !followed;
         let drag = self.drag.filter(|d| d.list == DragList::Playlist);
         let shown: Vec<(usize, &Track)> = p
             .tracks
@@ -945,7 +971,12 @@ impl Surco {
             Space::new().height(above),
             rows,
             Space::new().height(below),
-            self.view_recs(index, p)
+            // Las seguidas no se editan: "agregar recomendadas" no aplica.
+            if followed {
+                Space::new().into()
+            } else {
+                self.view_recs(index, p)
+            }
         ]
         .padding(iced::Padding::ZERO.right(16).bottom(16));
 
@@ -1324,6 +1355,81 @@ impl Surco {
         ])
     }
 
+    /// Llegó una playlist por link: seguirla o guardar una copia.
+    fn view_share_choice<'a>(
+        &self,
+        shared: &'a surco_storage::share::Shared,
+    ) -> Element<'a, Message> {
+        let option = |title: &'static str, detail: &'static str, follow: bool| {
+            button(
+                column![
+                    text(title).size(theme::SIZE_M),
+                    text(detail)
+                        .size(theme::SIZE_S)
+                        .style(theme::secondary_text),
+                ]
+                .spacing(4),
+            )
+            .on_press(Message::ShareChoice(Some(follow)))
+            .width(Length::Fill)
+            .padding([10, 12])
+            .style(theme::tile)
+        };
+        let card = container(
+            column![
+                column![
+                    text(shared.name.clone())
+                        .size(theme::SIZE_M)
+                        .wrapping(text::Wrapping::None),
+                    text(songs(shared.tracks.len()))
+                        .size(theme::SIZE_S)
+                        .style(theme::secondary_text),
+                ]
+                .spacing(2),
+                option(
+                    tr!("Seguirla", "Follow it"),
+                    tr!(
+                        "Se actualiza sola con lo que cambie quien la compartió. Para editarla, guardás una copia.",
+                        "It updates with what its owner changes. To edit it, save a copy."
+                    ),
+                    true
+                ),
+                option(
+                    tr!("Guardar una copia", "Save a copy"),
+                    tr!(
+                        "Queda como playlist tuya, tal como está ahora, y la podés editar.",
+                        "It becomes your playlist, as it is now, and you can edit it."
+                    ),
+                    false
+                ),
+                row![
+                    Space::new().width(Length::Fill),
+                    button(text(tr!("Cancelar", "Cancel")).size(theme::SIZE_S))
+                        .on_press(Message::ShareChoice(None))
+                        .padding([6, 14])
+                        .style(theme::ghost_button),
+                ],
+            ]
+            .spacing(10),
+        )
+        .padding(20)
+        .width(420)
+        .style(theme::dialog);
+        let backdrop = iced::widget::mouse_area(
+            container(Space::new())
+                .width(Length::Fill)
+                .height(Length::Fill)
+                .style(theme::scrim),
+        )
+        .on_press(Message::ShareChoice(None));
+        iced::widget::opaque(stack![
+            backdrop,
+            container(iced::widget::opaque(card))
+                .center_x(Length::Fill)
+                .center_y(Length::Fill),
+        ])
+    }
+
     /// Lista de candidatos para elegir el video de la canción `at`.
     fn chooser_body(&self, at: (usize, usize)) -> Option<Element<'_, Message>> {
         let track = self.track(at)?;
@@ -1463,6 +1569,8 @@ fn source_name(src: &str) -> &str {
         "YouTube"
     } else if lower.contains("csv") {
         "CSV"
+    } else if src == FOLLOWED_SOURCE {
+        "Surco"
     } else {
         src
     }

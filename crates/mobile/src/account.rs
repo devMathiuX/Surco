@@ -159,6 +159,9 @@ impl Core {
             surco_sync::sync(&client(), &mut session, &mut store, SYNC_TABLES).await
         }
         .await;
+        if outcome.is_ok() {
+            self.reshare_changed(&mut session).await;
+        }
         self.syncing.store(false, Ordering::Release);
         if session != before {
             self.save_session(&session)?;
