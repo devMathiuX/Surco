@@ -15,6 +15,13 @@ pub const FAV_ID: &str = "favoritos";
 /// Origen de las playlists hechas en la app (el mismo que la PC).
 pub const OWN_SOURCE: &str = "propia";
 
+/// Se le pueden agregar y sacar canciones a mano: todas menos la radio, que
+/// se arma sola. Las importadas también (lo agregado queda hasta que se
+/// vuelva a importar la misma playlist).
+pub fn editable_source(source: &str) -> bool {
+    source != "radio"
+}
+
 /// Playlists del inicio.
 const HOME_PLAYLISTS: usize = 8;
 /// Canciones escuchadas hace poco en el inicio.
@@ -255,13 +262,14 @@ impl Core {
         Ok(self.store()?.set_playlist_order(&ids)?)
     }
 
-    /// Las playlists donde se puede agregar a mano (propias y favoritas).
+    /// Las playlists donde se puede agregar a mano: propias, favoritas e
+    /// importadas (Spotify, YouTube, CSV), como en la PC. La radio no.
     pub fn own_playlists(&self) -> Result<Vec<PlaylistSummary>> {
         Ok(self
             .store()?
             .playlists()?
             .iter()
-            .filter(|p| p.source == OWN_SOURCE)
+            .filter(|p| editable_source(&p.source))
             .map(|p| self.summary(p))
             .collect())
     }
@@ -338,6 +346,28 @@ mod tests {
         core.rename_playlist(p.id.clone(), "Otra".into()).unwrap();
         assert_eq!(core.own_playlists().unwrap()[0].name, "Otra");
         assert!(core.create_playlist("  ".into()).is_err());
+    }
+
+    #[test]
+    fn imported_playlists_accept_songs() {
+        let core = core();
+        let imported = StoredPlaylist {
+            playlist: Playlist {
+                id: "spotify:abc".into(),
+                name: "De Spotify".into(),
+                tracks: vec![Track::from(song("A"))],
+            },
+            source: "spotify".into(),
+        };
+        core.save(&imported).unwrap();
+        let lists = core.own_playlists().unwrap();
+        assert!(lists.iter().any(|p| p.id == "spotify:abc"));
+        assert!(core
+            .add_to_playlist("spotify:abc".into(), song("B"))
+            .unwrap());
+        let d = core.playlist("spotify:abc".into()).unwrap();
+        assert_eq!(d.songs.len(), 2);
+        assert!(d.editable);
     }
 
     #[test]

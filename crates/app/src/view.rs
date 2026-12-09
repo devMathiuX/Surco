@@ -24,10 +24,11 @@ impl Surco {
             Screen::Welcome => {
                 // El diálogo de herramientas también va encima de la bienvenida:
                 // se bajan mientras se elige el tema.
-                let welcome = self.with_backdrop(self.view_welcome());
+                let welcome = self
+                    .with_backdrop(column![self.view_title_bar(0.0), self.view_welcome()].into());
                 return match self.view_tools_popup() {
-                    Some(popup) => stack![welcome, popup].into(),
-                    None => welcome,
+                    Some(popup) => stack![welcome, popup, self.view_resize_edges()].into(),
+                    None => stack![welcome, self.view_resize_edges()].into(),
                 };
             }
             Screen::Settings => self.view_settings(),
@@ -56,14 +57,20 @@ impl Surco {
         let app: Element<'_, Message> = if theme::colors().look == theme::Look::Glass {
             // Vidrio: dos paneles flotando sobre el fondo.
             column![
-                container(row![self.view_sidebar(), main])
-                    .height(Length::Fill)
-                    .clip(true)
-                    .style(theme::glass_panel),
-                self.view_player_bar()
+                self.view_title_bar(12.0),
+                column![
+                    container(row![self.view_sidebar(), main])
+                        .height(Length::Fill)
+                        .clip(true)
+                        .style(theme::glass_panel),
+                    self.view_player_bar()
+                ]
+                .spacing(10)
+                .padding(iced::Padding {
+                    top: 0.0,
+                    ..iced::Padding::new(12.0)
+                })
             ]
-            .spacing(10)
-            .padding(12)
             .into()
         } else {
             let (line, width) = theme::divider().unwrap_or((Color::TRANSPARENT, 0.0));
@@ -86,6 +93,7 @@ impl Surco {
                 .height(width)
                 .style(theme::rule(line));
             column![
+                self.view_title_bar(0.0),
                 row![self.view_sidebar(), vertical, main].height(Length::Fill),
                 horizontal,
                 self.view_player_bar()
@@ -120,7 +128,7 @@ impl Surco {
         // árbol cambia al abrir un menú, las listas pierden el scroll y
         // vuelven arriba.
         let layer = layer.unwrap_or_else(|| Space::new().into());
-        let app: Element<'_, Message> = stack![app, layer].into();
+        let app: Element<'_, Message> = stack![app, layer, self.view_resize_edges()].into();
         crate::pointer::Pointer::new(app, Message::Pointer).into()
     }
 

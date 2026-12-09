@@ -233,7 +233,7 @@ pub struct PlaylistDetail {
     pub songs: Vec<Song>,
     /// Video ya elegido de cada canción (para la portada), si se sabe.
     pub videos: Vec<Option<String>>,
-    /// Es propia (o favoritas): se le pueden sacar canciones.
+    /// Se le pueden sacar canciones (todas menos la radio).
     pub editable: bool,
 }
 
@@ -438,7 +438,7 @@ impl Core {
             .iter()
             .map(|t| self.resolver.cached(t).map(|m| m.youtube_id))
             .collect();
-        let editable = stored.source == library::OWN_SOURCE;
+        let editable = library::editable_source(&stored.source);
         PlaylistDetail {
             videos,
             editable,

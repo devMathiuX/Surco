@@ -1392,3 +1392,32 @@ mod tests {
         assert_eq!(light.on_accent, Color::WHITE);
     }
 }
+
+/// Botones de la barra de título (minimizar, maximizar, cerrar). `close`
+/// pinta el fondo de rojo al pasar el mouse, como en los sistemas.
+pub fn window_button(close: bool) -> impl Fn(&Theme, button::Status) -> button::Style {
+    move |_, status| {
+        let c = colors();
+        let hovered = matches!(status, button::Status::Hovered | button::Status::Pressed);
+        let pressed = matches!(status, button::Status::Pressed);
+        let background = match (hovered, close) {
+            (false, _) => None,
+            (true, true) => Some(Color {
+                a: if pressed { 0.7 } else { 0.9 },
+                ..c.danger
+            }),
+            (true, false) => Some(c.hover),
+        };
+        let border = match c.look {
+            // Brutal: cuadrado con borde marcado al pasar el mouse.
+            Look::Brutal if hovered => border::rounded(0).width(2).color(c.text),
+            Look::Brutal | Look::Minimal => border::rounded(0),
+            _ => border::rounded(c.radius.min(8.0)),
+        };
+        button::Style {
+            background: background.map(Into::into),
+            border,
+            ..button::Style::default()
+        }
+    }
+}

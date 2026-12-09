@@ -46,6 +46,12 @@ pub enum Kind {
     Share,
     /// Temporizador para dormir (luna).
     Sleep,
+    /// Barra de título: minimizar (raya).
+    Minimize,
+    /// Barra de título: maximizar (cuadrado).
+    Maximize,
+    /// Barra de título: volver al tamaño de antes (dos cuadrados).
+    Restore,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -346,6 +352,25 @@ impl<Message> canvas::Program<Message> for Icon {
             Kind::Add => {
                 frame.stroke(&Path::line(p(12.0, 5.0), p(12.0, 19.0)), line(2.0));
                 frame.stroke(&Path::line(p(5.0, 12.0), p(19.0, 12.0)), line(2.0));
+            }
+            Kind::Minimize => {
+                frame.stroke(&Path::line(p(6.0, 12.5), p(18.0, 12.5)), line(1.4));
+            }
+            Kind::Maximize => {
+                let st = line(1.4);
+                frame.stroke(&rect(p(6.5, 6.5), 11.0 * s, 11.0 * s), st);
+            }
+            Kind::Restore => {
+                let st = line(1.4);
+                frame.stroke(&rect(p(6.0, 9.0), 9.0 * s, 9.0 * s), st);
+                frame.stroke(
+                    &Path::new(|b| {
+                        b.move_to(p(9.0, 6.0));
+                        b.line_to(p(18.0, 6.0));
+                        b.line_to(p(18.0, 15.0));
+                    }),
+                    st,
+                );
             }
             Kind::Close => {
                 frame.stroke(&Path::line(p(6.0, 6.0), p(18.0, 18.0)), line(2.0));
