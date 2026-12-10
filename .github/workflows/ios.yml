@@ -23,7 +23,7 @@ defaults:
 
 jobs:
   ios:
-    runs-on: macos-15
+    runs-on: macos-26
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -32,6 +32,10 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           key: ios
+      # macos-26 trae Xcode 26: con el SDK de iOS 26 la app usa Liquid Glass
+      # (vidrio del sistema en barras, menús y en los temas Vidrio y Brillo).
+      - name: Xcode
+        run: xcodebuild -version
       - name: XcodeGen
         run: brew install xcodegen
       - name: Núcleo de Rust (XCFramework + Swift)

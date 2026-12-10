@@ -1,0 +1,52 @@
+name: Android capturas
+
+# Abre el APK de prueba en un emulador de Android y saca capturas de los
+# temas (Vidrio, Brillo, oscuro). Quedan como artefacto del run.
+on:
+  pull_request:
+    paths: ["android/**", ".github/workflows/android-capturas.yml"]
+  workflow_dispatch:
+
+jobs:
+  capturas:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android, x86_64-linux-android
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: android
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v4
+      - name: cargo-ndk
+        run: cargo install cargo-ndk --locked --version 4.1.2
+      - name: APK de prueba
+        working-directory: android
+        run: ./gradlew assembleDebug --no-daemon
+      # El emulador necesita KVM; los runners de Linux lo traen pero hay
+      # que darle permiso al usuario.
+      - name: KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Capturas en el emulador
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: x86_64
+          target: google_apis
+          profile: pixel_7
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+          script: android/scripts/screenshots.sh android/app/build/outputs/apk/debug/app-x86_64-debug.apk android/build/capturas
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: surco-android-capturas
+          path: android/build/capturas

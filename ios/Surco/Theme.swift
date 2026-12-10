@@ -33,7 +33,7 @@ struct ThemePalette: Equatable {
     /// Fondo de tarjetas: un poco más claro que el fondo.
     /// En Vidrio y Brillo es un velo claro sobre el vidrio (ver `surface`).
     var card: Color {
-        if glassy { return .white.opacity(0.05) }
+        if glassy { return .white.opacity(0.03) }
         return dark ? background.mix(with: .white, by: 0.045) : background.mix(with: .black, by: 0.03)
     }
 
@@ -55,7 +55,7 @@ struct ThemePalette: Equatable {
                      onAccent: .white),
         ThemePalette(id: "glass", dark: true, radius: 12, background: Color(hex: 0x111827),
                      panel: Color(red: 0.09, green: 0.10, blue: 0.17, opacity: 0.97),
-                     surface: .white.opacity(0.07), raised: .white.opacity(0.15), border: .white.opacity(0.16),
+                     surface: .white.opacity(0.04), raised: .white.opacity(0.08), border: .white.opacity(0.22),
                      text: Color(hex: 0xF4F6FB), secondary: Color(red: 0.90, green: 0.93, blue: 1, opacity: 0.66),
                      accent: Color(hex: 0x9DB2FF), onAccent: Color(hex: 0x0E1020),
                      backdrop: [Color(hex: 0x1E2A5A), Color(hex: 0x3B2160), Color(hex: 0x0F3B4F)]),
@@ -63,10 +63,10 @@ struct ThemePalette: Equatable {
                      surface: Color(hex: 0x151515), raised: Color(hex: 0x1E1E1E), border: Color(hex: 0x3A3A3A),
                      text: .white, secondary: Color(hex: 0xA3A3A3), accent: Color(hex: 0xB4F233), onAccent: .black),
         ThemePalette(id: "glow", dark: true, radius: 10, background: Color(hex: 0x09090F), panel: Color(hex: 0x13131C),
-                     surface: .white.opacity(0.03), raised: .white.opacity(0.08), border: .white.opacity(0.08),
+                     surface: .white.opacity(0.03), raised: .white.opacity(0.07), border: .white.opacity(0.12),
                      text: Color(hex: 0xECECF4), secondary: Color(hex: 0x8B8BA3), accent: Color(hex: 0x8B7CF6),
                      onAccent: Color(hex: 0x0B0B12),
-                     backdrop: [Color(hex: 0x2A1F5C), Color(hex: 0x09090F)], radialBackdrop: true),
+                     backdrop: [Color(hex: 0x3A2A7A), Color(hex: 0x09090F)], radialBackdrop: true),
         ThemePalette(id: "minimal", dark: true, radius: 0, background: Color(hex: 0x111111), panel: Color(hex: 0x1A1A1A),
                      surface: Color(hex: 0x161616), raised: Color(hex: 0x262626), border: Color(hex: 0x2A2A2A),
                      text: Color(hex: 0xE6E6E6), secondary: Color(hex: 0x8C8C8C), accent: Color(hex: 0xE6E6E6),
@@ -175,9 +175,9 @@ struct Backdrop: View {
         GeometryReader { geo in
             let w = geo.size.width, h = geo.size.height
             ZStack {
-                Circle().fill(p.accent.opacity(0.55)).frame(width: w * 0.9).position(x: w * 0.85, y: h * 0.12)
-                Circle().fill(p.accent2.opacity(0.40)).frame(width: w * 0.8).position(x: w * 0.1, y: h * 0.48)
-                Circle().fill(p.accent.opacity(0.35)).frame(width: w * 0.7).position(x: w * 0.8, y: h * 0.85)
+                Circle().fill(p.accent.opacity(0.80)).frame(width: w * 0.9).position(x: w * 0.85, y: h * 0.12)
+                Circle().fill(p.accent2.opacity(0.65)).frame(width: w * 0.8).position(x: w * 0.1, y: h * 0.48)
+                Circle().fill(p.accent.opacity(0.50)).frame(width: w * 0.7).position(x: w * 0.8, y: h * 0.85)
             }
             .blur(radius: 70)
         }
@@ -186,8 +186,9 @@ struct Backdrop: View {
 
 extension View {
     /// Fondo de tarjetas, botones y del reproductor chico. En Vidrio y Brillo
-    /// es vidrio tipo Liquid Glass: desenfoca lo que hay atrás (en vez de
-    /// dejarlo ver tal cual), con un borde con brillo arriba.
+    /// es vidrio: en iOS 26 o más nuevo el Liquid Glass del sistema
+    /// (refracta los bordes y brilla con la luz); antes, una imitación con
+    /// material y un borde con brillo arriba.
     func surface<S: InsettableShape>(_ fill: Color, in shape: S) -> some View {
         modifier(Surface(fill: fill, shape: shape))
     }
@@ -200,18 +201,38 @@ private struct Surface<S: InsettableShape>: ViewModifier {
 
     func body(content: Content) -> some View {
         if p.glassy {
-            content.background {
-                shape.fill(.ultraThinMaterial)
-                    .overlay(shape.fill(fill))
-                    .overlay(
-                        shape.strokeBorder(
-                            LinearGradient(colors: [.white.opacity(0.5), .white.opacity(0.06), .white.opacity(0.2)],
-                                           startPoint: .topLeading, endPoint: .bottomTrailing),
-                            lineWidth: 0.8))
-                    .shadow(color: .black.opacity(0.22), radius: 10, y: 5)
+            #if compiler(>=6.2)
+            if #available(iOS 26.0, *) {
+                // Variante transparente (.clear): deja pasar casi toda la luz
+                // del fondo. Lo marcado (filtro elegido, preset) va teñido
+                // con el acento.
+                content.glassEffect(fill == p.accent ? .clear.tint(p.accent.opacity(0.7)) : .clear, in: shape)
+            } else {
+                imitation(content)
             }
+            #else
+            imitation(content)
+            #endif
         } else {
             content.background(fill, in: shape)
+        }
+    }
+
+    /// iOS 17 a 25: el material va a un cuarto de opacidad (desenfoca un poco
+    /// pero deja pasar el color del fondo) y un reflejo arriba hace que la
+    /// tarjeta se vea iluminada.
+    private func imitation(_ content: Content) -> some View {
+        content.background {
+            shape.fill(.ultraThinMaterial).opacity(0.25)
+                .overlay(shape.fill(fill))
+                .overlay(shape.fill(LinearGradient(colors: [.white.opacity(0.10), .clear],
+                                                   startPoint: .top, endPoint: .center)))
+                .overlay(
+                    shape.strokeBorder(
+                        LinearGradient(colors: [.white.opacity(0.5), .white.opacity(0.06), .white.opacity(0.2)],
+                                       startPoint: .topLeading, endPoint: .bottomTrailing),
+                        lineWidth: 0.8))
+                .shadow(color: .black.opacity(0.12), radius: 10, y: 5)
         }
     }
 }

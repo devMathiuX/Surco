@@ -184,10 +184,19 @@ func makeEqTap() -> MTAudioProcessingTap? {
             state(tap).process(UnsafeMutableAudioBufferListPointer(bufferList), frames: Int(framesOut.pointee))
         }
     )
+    // El SDK de iOS 26 (Xcode 26) devuelve el tap ya administrado; los
+    // anteriores, como Unmanaged.
+    #if compiler(>=6.2)
+    var tap: MTAudioProcessingTap?
+    let err = MTAudioProcessingTapCreate(kCFAllocatorDefault, &callbacks,
+                                         kMTAudioProcessingTapCreationFlag_PostEffects, &tap)
+    return err == noErr ? tap : nil
+    #else
     var tap: Unmanaged<MTAudioProcessingTap>?
     let err = MTAudioProcessingTapCreate(kCFAllocatorDefault, &callbacks,
                                          kMTAudioProcessingTapCreationFlag_PostEffects, &tap)
     return err == noErr ? tap?.takeRetainedValue() : nil
+    #endif
 }
 
 /// Pone el ecualizador en una canción (si está prendido).

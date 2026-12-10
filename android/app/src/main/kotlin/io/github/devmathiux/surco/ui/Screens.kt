@@ -63,6 +63,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.foundation.Canvas
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.RectangleShape
+import com.kyant.backdrop.backdrops.layerBackdrop
+import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
@@ -95,65 +101,91 @@ fun SurcoScreen(vm: SurcoViewModel, player: PlayerConnection, initialLink: Strin
     LaunchedEffect(player.now.mediaId) { vm.checkFavorite(player.now.song) }
     val s = vm.screen
     val backdrop = P.backdrop
-    Box(
-        Modifier
-            .fillMaxSize()
-            .background(P.background)
-            .then(if (backdrop != null) Modifier.background(backdrop) else Modifier),
-    ) {
-        Scaffold(
-            containerColor = Color.Transparent,
-            contentColor = P.text,
-            bottomBar = {
-                if (s !is Screen.Player) {
-                    Column {
-                        MiniPlayer(vm, player) { vm.show(Screen.Player(vm.screen)) }
-                        BottomTabs(vm, s.tab())
-                    }
-                }
-            },
-            snackbarHost = {
-                val notice = vm.notice ?: player.error
-                if (notice != null) {
-                    LaunchedEffect(notice) {
-                        kotlinx.coroutines.delay(if (player.error != null) 10_000 else 4_000)
-                        vm.dismissNotice()
-                        player.dismissError()
-                    }
-                    Snackbar(
-                        modifier = Modifier.padding(12.dp),
-                        containerColor = P.raised,
-                        contentColor = P.text,
-                        action = {
-                            TextButton(onClick = { vm.dismissNotice(); player.dismissError() }) { Text(stringResource(R.string.ok)) }
-                        },
-                    ) {
-                        val icon = errorIcon(notice)
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            if (icon != null) {
-                                Icon(icon, contentDescription = null, tint = P.textSecondary, modifier = Modifier.size(20.dp))
-                                Spacer(Modifier.width(10.dp))
-                            }
-                            Text(notice)
+    val glass = rememberLayerBackdrop()
+    Box(Modifier.fillMaxSize()) {
+        // El fondo va aparte y grabado como capa: es lo que el vidrio de las
+        // tarjetas desenfoca y refracta.
+        Box(
+            Modifier
+                .matchParentSize()
+                .layerBackdrop(glass)
+                .background(P.background)
+                .then(if (backdrop != null) Modifier.background(backdrop) else Modifier),
+        ) {
+            if (P.glassy) Blobs(P)
+        }
+        CompositionLocalProvider(LocalGlass provides if (P.glassy) glass else null) {
+            Scaffold(
+                containerColor = Color.Transparent,
+                contentColor = P.text,
+                bottomBar = {
+                    if (s !is Screen.Player) {
+                        Column {
+                            MiniPlayer(vm, player) { vm.show(Screen.Player(vm.screen)) }
+                            BottomTabs(vm, s.tab())
                         }
                     }
-                }
-            },
-        ) { padding ->
-            Box(Modifier.padding(padding).fillMaxSize()) {
-                when (s) {
-                    Screen.Home -> HomeScreen(vm, player)
-                    Screen.Search -> SearchScreen(vm, player)
-                    Screen.Library -> LibraryScreen(vm, player, initialLink)
-                    is Screen.Playlist -> PlaylistScreen(vm, player, s.id)
-                    is Screen.Player -> PlayerScreen(vm, player)
-                    is Screen.Queue -> QueueScreen(vm, player)
-                    is Screen.Settings -> SettingsScreen(vm)
-                    is Screen.Equalizer -> EqualizerScreen(vm)
+                },
+                snackbarHost = {
+                    val notice = vm.notice ?: player.error
+                    if (notice != null) {
+                        LaunchedEffect(notice) {
+                            kotlinx.coroutines.delay(if (player.error != null) 10_000 else 4_000)
+                            vm.dismissNotice()
+                            player.dismissError()
+                        }
+                        Snackbar(
+                            modifier = Modifier.padding(12.dp),
+                            containerColor = P.raised,
+                            contentColor = P.text,
+                            action = {
+                                TextButton(onClick = { vm.dismissNotice(); player.dismissError() }) { Text(stringResource(R.string.ok)) }
+                            },
+                        ) {
+                            val icon = errorIcon(notice)
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                if (icon != null) {
+                                    Icon(icon, contentDescription = null, tint = P.textSecondary, modifier = Modifier.size(20.dp))
+                                    Spacer(Modifier.width(10.dp))
+                                }
+                                Text(notice)
+                            }
+                        }
+                    }
+                },
+            ) { padding ->
+                Box(Modifier.padding(padding).fillMaxSize()) {
+                    when (s) {
+                        Screen.Home -> HomeScreen(vm, player)
+                        Screen.Search -> SearchScreen(vm, player)
+                        Screen.Library -> LibraryScreen(vm, player, initialLink)
+                        is Screen.Playlist -> PlaylistScreen(vm, player, s.id)
+                        is Screen.Player -> PlayerScreen(vm, player)
+                        is Screen.Queue -> QueueScreen(vm, player)
+                        is Screen.Settings -> SettingsScreen(vm)
+                        is Screen.Equalizer -> EqualizerScreen(vm)
+                    }
                 }
             }
+            if (vm.pendingShare != null) ShareChoiceDialog(vm)
         }
-        if (vm.pendingShare != null) ShareChoiceDialog(vm)
+    }
+}
+
+/** Manchas de color suaves del fondo de Vidrio y Brillo: lo que el vidrio deja ver. */
+@Composable
+private fun Blobs(p: Palette) {
+    Canvas(Modifier.fillMaxSize()) {
+        val w = size.width
+        val h = size.height
+        fun blob(color: Color, x: Float, y: Float, r: Float) = drawCircle(
+            Brush.radialGradient(listOf(color, Color.Transparent), center = Offset(x, y), radius = r),
+            radius = r,
+            center = Offset(x, y),
+        )
+        blob(p.accent.copy(alpha = 0.55f), w * 0.85f, h * 0.12f, w * 0.75f)
+        blob(p.accent2.copy(alpha = 0.40f), w * 0.1f, h * 0.48f, w * 0.7f)
+        blob(p.accent.copy(alpha = 0.35f), w * 0.8f, h * 0.85f, w * 0.6f)
     }
 }
 
@@ -183,7 +215,11 @@ private fun BottomTabs(vm: SurcoViewModel, tab: Screen) {
         unselectedIconColor = P.textSecondary,
         unselectedTextColor = P.textSecondary,
     )
-    NavigationBar(containerColor = P.panel, contentColor = P.text) {
+    NavigationBar(
+        modifier = if (P.glassy) Modifier.glass(P, RectangleShape) else Modifier,
+        containerColor = if (P.glassy) Color.Transparent else P.panel,
+        contentColor = P.text,
+    ) {
         NavigationBarItem(tab == Screen.Home, { vm.show(Screen.Home) }, { Icon(Icons.Filled.Home, null) }, label = { Text(stringResource(R.string.nav_home)) }, colors = colors)
         NavigationBarItem(tab == Screen.Search, { vm.show(Screen.Search) }, { Icon(Icons.Filled.Search, null) }, label = { Text(stringResource(R.string.nav_search)) }, colors = colors)
         NavigationBarItem(tab == Screen.Library, { vm.show(Screen.Library) }, { Icon(Icons.Filled.LibraryMusic, null) }, label = { Text(stringResource(R.string.nav_library)) }, colors = colors)

@@ -81,7 +81,7 @@ struct ContentView: View {
         .tint(p.accent)
         .preferredColorScheme(p.dark ? .dark : .light)
         .environment(\.palette, p)
-        .toolbarBackground(p.panel, for: .tabBar)
+        .toolbarBackground(p.glassy ? AnyShapeStyle(.ultraThinMaterial) : AnyShapeStyle(p.panel), for: .tabBar)
     }
 
     /// Eligió qué hacer con el link compartido: se suma y se abre en
