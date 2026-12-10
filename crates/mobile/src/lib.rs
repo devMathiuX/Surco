@@ -139,6 +139,9 @@ pub enum ErrorKind {
     Blocked,
     /// El servidor falló.
     Server,
+    /// La canción no está en YouTube (o no la encontramos): se elige el
+    /// video a mano.
+    NotFound,
     /// Otra cosa: si el texto es legible ([`readable_error`]) se muestra tal
     /// cual, si no un "algo falló" genérico.
     Other,
@@ -153,6 +156,7 @@ pub fn error_kind(message: &str) -> ErrorKind {
         K::Timeout => ErrorKind::Timeout,
         K::Blocked => ErrorKind::Blocked,
         K::Server => ErrorKind::Server,
+        K::NotFound => ErrorKind::NotFound,
         // En el celular todavía no se puede entrar con Google: se muestra el
         // texto ("Este video tiene restricción de edad").
         K::AgeRestricted => ErrorKind::Other,
@@ -358,6 +362,16 @@ pub struct AudioChunk {
     pub mime: String,
 }
 
+fn candidate_of(r: surco_provider::SearchResult) -> Candidate {
+    Candidate {
+        id: r.id,
+        title: r.title,
+        channel: r.channel,
+        duration_secs: r.duration.map(|d| d.as_secs_f64()),
+        views: r.views,
+    }
+}
+
 /// Busca con InnerTube directo, sin yt-dlp. A diferencia de la PC, no se
 /// apaga tras varios fallos: en el teléfono no hay a qué volver.
 struct DirectSearcher;
@@ -372,16 +386,7 @@ impl Searcher for DirectSearcher {
             let found = innertube::search(query, n)
                 .await
                 .map_err(|e| surco_resolver::Error::Search(chain(&e)))?;
-            Ok(found
-                .into_iter()
-                .map(|r| Candidate {
-                    id: r.id,
-                    title: r.title,
-                    channel: r.channel,
-                    duration_secs: r.duration.map(|d| d.as_secs_f64()),
-                    views: r.views,
-                })
-                .collect())
+            Ok(found.into_iter().map(candidate_of).collect())
         })
     }
 }
@@ -699,6 +704,66 @@ impl Core {
             .resolver
             .choose(&track, &youtube_id)
             .ok_or_else(|| SurcoError::Invalid("ese video no es candidato".into()))?;
+        self.store()?.save_match(&cache_key(&track), &m)?;
+        Ok(m.into())
+    }
+
+    /// Búsqueda armada para elegir a mano el video de una canción (título y
+    /// artistas), para poner de entrada en el campo.
+    pub fn manual_query(&self, song: Song) -> String {
+        surco_resolver::manual_query(&Track::from(song))
+    }
+
+    /// Buscar a mano el video de una canción: con palabras, o con un link
+    /// de YouTube (trae ese video solo). Vacío si no encontró nada.
+    pub async fn find_videos(&self, song: Song, query: String) -> Result<Vec<Video>> {
+        let track = Track::from(song);
+        let scored = if let Some(id) = surco_provider::youtube_video_id(&query) {
+            let candidate = match innertube::video_info(&id).await {
+                Ok(r) => candidate_of(r),
+                // Sin título igual sirve: lo que importa es el ID.
+                Err(_) => Candidate {
+                    title: format!("youtu.be/{id}"),
+                    id,
+                    channel: None,
+                    duration_secs: None,
+                    views: None,
+                },
+            };
+            surco_resolver::rank(&track, vec![candidate])
+        } else {
+            match self.resolver.search_for(&track, &query).await {
+                Ok(list) => list,
+                Err(surco_resolver::Error::NoResults) => Vec::new(),
+                Err(e) => return Err(e.into()),
+            }
+        };
+        Ok(scored
+            .into_iter()
+            .map(|c| Video {
+                id: c.candidate.id,
+                title: c.candidate.title,
+                channel: c.candidate.channel,
+                duration_secs: c.candidate.duration_secs.map(|d| d as u64),
+                views: c.candidate.views,
+            })
+            .collect())
+    }
+
+    /// El usuario eligió un video (de los candidatos, de su búsqueda o de un
+    /// link): queda guardado como elegido a mano.
+    pub fn use_video(&self, song: Song, video: Video) -> Result<Resolved> {
+        let track = Track::from(song);
+        let m = self.resolver.choose_candidate(
+            &track,
+            Candidate {
+                id: video.id,
+                title: video.title,
+                channel: video.channel,
+                duration_secs: video.duration_secs.map(|d| d as f64),
+                views: video.views,
+            },
+        );
         self.store()?.save_match(&cache_key(&track), &m)?;
         Ok(m.into())
     }

@@ -25,6 +25,8 @@
     <string name="error_timeout">La conexión está muy lenta. Probá de nuevo.</string>
     <string name="error_blocked">YouTube frenó el pedido. Probá en un rato.</string>
     <string name="error_server">El servicio no responde. Probá en un rato.</string>
+    <string name="error_not_found">No encontramos esta canción en YouTube. Elegí el video desde ⋮ › Cambiar el video.</string>
+    <string name="search_action">Buscar</string>
     <string name="error_generic">Algo salió mal. Probá de nuevo.</string>
     <string name="error_play">No se pudo reproducir</string>
     <string name="share_text">Escuchá «%1$s» en Surco: %2$s</string>
@@ -153,6 +155,10 @@
     <string name="change_video_loading">Buscando otros videos…</string>
     <string name="change_video_failed">No se pudieron buscar otros videos</string>
     <string name="change_video_done">Ahora suena con ese video</string>
+    <string name="pick_placeholder">Otras palabras o link de YouTube</string>
+    <string name="pick_searching">Buscando…</string>
+    <string name="pick_nothing">No encontramos nada con eso. Probá con otras palabras.</string>
+    <string name="pick_not_found">No la encontramos en YouTube. Buscala con otras palabras o pegá el link del video.</string>
     <string name="unknown_channel">canal desconocido</string>
     <string name="sleep_timer">Temporizador para dormir</string>
     <string name="sleep_minutes">En %1$d minutos</string>

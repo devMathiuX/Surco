@@ -243,7 +243,7 @@ impl Surco {
         // Derecha: cambiar el video (si el match no es el correcto) y volumen.
         let change: Element<'_, Message> = match (at, now.and_then(|t| self.resolution(t))) {
             // Si no tiene otros candidatos (radio, compartida), se buscan al abrir.
-            (Some(at), Some(TrackRes::Done(_))) => tooltip(
+            (Some(at), Some(TrackRes::Done(_) | TrackRes::Failed(_))) => tooltip(
                 button(icons::icon(Kind::SwapVideo, theme::colors().text, 20.0))
                     .on_press(Message::OpenChooserPopup(at))
                     .padding(5)

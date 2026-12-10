@@ -341,6 +341,33 @@ class SurcoViewModel(private val app: Application) : AndroidViewModel(app) {
         Result.failure(e)
     }
 
+    /** Búsqueda de entrada para elegir el video a mano (título y artistas). */
+    fun manualQuery(song: Song): String = runCatching { core.manualQuery(song) }.getOrDefault(song.title)
+
+    /** Buscar a mano el video de una canción (palabras o link de YouTube). */
+    suspend fun findVideos(song: Song, query: String): Result<List<io.github.devmathiux.surco.core.Video>> = try {
+        Result.success(withContext(Dispatchers.IO) { core.findVideos(song, query) })
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Result.failure(e)
+    }
+
+    /** Texto corto para un error (como los avisos). */
+    fun errorText(e: Throwable): String = err(e)
+
+    /** El usuario eligió un video (de la lista, de su búsqueda o de un link). */
+    fun useVideo(song: Song, video: io.github.devmathiux.surco.core.Video, player: PlayerConnection) {
+        viewModelScope.launch {
+            val r = withContext(Dispatchers.IO) { runCatching { core.useVideo(song, video) } }
+            r.onSuccess {
+                player.changeVideo(song, video.id)
+                notice = str(R.string.change_video_done)
+                (screen as? Screen.Playlist)?.let { loadPlaylist(it.id) }
+            }.onFailure { notice = err(it) }
+        }
+    }
+
     /** El usuario eligió otro video: queda guardado y, si está en la cola, suena con ese. */
     fun chooseVideo(song: Song, video: String, player: PlayerConnection) {
         viewModelScope.launch {

@@ -21,6 +21,7 @@ mod library;
 mod licenses;
 mod marquee;
 mod media;
+mod pick;
 mod playback;
 mod playlists;
 mod pointer;
@@ -341,6 +342,10 @@ struct Surco {
     /// El selector de video se abrió desde la barra de abajo: flota sobre
     /// el botón en vez de ir arriba de la lista.
     chooser_popup: bool,
+    /// Búsqueda a mano del selector de video.
+    pick: pick::Pick,
+    /// Canciones cuyos candidatos se están volviendo a buscar.
+    researching: std::collections::HashSet<String>,
     /// Temporizador para dormir y su menú (ver `sleep`).
     sleep: Option<sleep::Sleep>,
     sleep_menu: bool,
@@ -488,6 +493,8 @@ enum Message {
     /// Abrir el selector de video flotando sobre el botón de la barra.
     OpenChooserPopup((usize, usize)),
     ChooseVideo(String),
+    /// Buscar a mano el video de la canción del selector.
+    Pick(pick::PickMsg),
     /// Llegaron los otros videos posibles de una canción que no tenía.
     Researched(String, Result<surco_resolver::Match, String>),
     /// Siguiente (`1`) o anterior (`-1`).
@@ -704,6 +711,8 @@ impl Surco {
             confirm_remove: None,
             tools_popup: false,
             chooser_popup: false,
+            pick: pick::Pick::default(),
+            researching: Default::default(),
             sleep: None,
             sleep_menu: false,
             sort_menu: None,
@@ -951,19 +960,33 @@ impl Surco {
             Message::OpenChooser(at) => {
                 self.choosing = at;
                 self.chooser_popup = false;
+                if let Some(at) = at {
+                    let focus = self.reset_pick(at);
+                    return Task::batch([focus, self.research_if_needed(at)]);
+                }
             }
             Message::OpenChooserPopup(at) => {
                 self.menu_at = self.pointer;
                 self.choosing = Some(at);
                 self.chooser_popup = true;
-                return self.research_if_needed(at);
+                let focus = self.reset_pick(at);
+                return Task::batch([focus, self.research_if_needed(at)]);
             }
+            Message::Pick(msg) => return self.on_pick(msg),
             Message::Researched(key, result) => match result {
                 Ok(m) => {
+                    self.researching.remove(&key);
                     self.persist_match(&key, &m);
                     self.resolutions.insert(key, playback::TrackRes::Done(m));
                 }
+                // Con el selector abierto, se elige a mano (buscando con
+                // otras palabras o pegando un link).
+                Err(_) if self.choosing.is_some() => {
+                    self.researching.remove(&key);
+                    self.pick.research_failed = true;
+                }
                 Err(e) => {
+                    self.researching.remove(&key);
                     self.chooser_popup = false;
                     self.notice = Some(Notice {
                         error: true,

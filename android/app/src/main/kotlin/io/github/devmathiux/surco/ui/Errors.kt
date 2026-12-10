@@ -66,6 +66,7 @@ object Errors {
             ErrorKind.TIMEOUT -> str(app, R.string.error_timeout)
             ErrorKind.BLOCKED -> str(app, R.string.error_blocked)
             ErrorKind.SERVER -> str(app, R.string.error_server)
+            ErrorKind.NOT_FOUND -> str(app, R.string.error_not_found)
             ErrorKind.OTHER -> {
                 val m = shown.trim()
                 when {
