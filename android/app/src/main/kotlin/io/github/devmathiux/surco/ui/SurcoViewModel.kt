@@ -118,6 +118,7 @@ class SurcoViewModel(private val app: Application) : AndroidViewModel(app) {
         reload()
         accountEmail = runCatching { core.accountEmail() }.getOrNull()
         checkUpdate()
+        refreshFollowed()
     }
 
     /**
@@ -418,8 +419,16 @@ class SurcoViewModel(private val app: Application) : AndroidViewModel(app) {
         return true
     }
 
+    /** Link de una playlist compartida esperando que se elija seguirla o copiarla. */
+    var pendingShare by mutableStateOf<String?>(null)
+
     fun import(link: String) {
         if (link.isBlank() || importing) return
+        // Link de Surco: primero se elige seguirla o guardar una copia.
+        if (runCatching { core.isSharedLink(link.trim()) }.getOrDefault(false)) {
+            pendingShare = link.trim()
+            return
+        }
         importing = true
         viewModelScope.launch {
             try {
@@ -490,6 +499,43 @@ class SurcoViewModel(private val app: Application) : AndroidViewModel(app) {
     }
 
     fun rename(id: String, name: String) = io({ core.renamePlaylist(id, name) }) { reload() }
+
+    /**
+     * Eligió qué hacer con el link compartido: `follow` la sigue (se
+     * actualiza sola); si no, queda una copia propia. Después se abre.
+     */
+    fun openShared(follow: Boolean) {
+        val link = pendingShare ?: return
+        pendingShare = null
+        importing = true
+        viewModelScope.launch {
+            try {
+                val r = core.openShared(link, follow)
+                notice = str(R.string.imported, r.playlist.name, r.playlist.trackCount.toInt())
+                reload()
+                show(Screen.Playlist(r.playlist.id, Screen.Library))
+            } catch (e: Exception) {
+                notice = err(e, str(R.string.import_failed))
+            } finally {
+                importing = false
+            }
+        }
+    }
+
+    /** Una playlist que se sigue pasa a ser copia propia (se puede editar). */
+    fun keepCopy(id: String) = io({ core.keepCopy(id) }) {
+        notice = str(R.string.kept_copy)
+        reload()
+    }
+
+    /** Al abrir la app: trae lo nuevo de las playlists que se siguen. */
+    private fun refreshFollowed() {
+        viewModelScope.launch {
+            val r = runCatching { core.refreshFollowed() }.getOrNull() ?: return@launch
+            if (r.changed) reload()
+            if (r.gone.isNotEmpty()) notice = str(R.string.followed_gone, r.gone.joinToString("», «"))
+        }
+    }
 
     fun addTo(p: PlaylistSummary, song: Song) {
         viewModelScope.launch {

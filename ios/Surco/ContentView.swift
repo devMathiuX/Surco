@@ -47,6 +47,19 @@ struct ContentView: View {
                     tab = 2
                     Task { await model.openLink(url) }
                 }
+                // Playlist de un link: seguirla o guardar una copia.
+                .confirmationDialog(tr("shared_choice_title"), isPresented: Binding(
+                    get: { model.pendingShare != nil },
+                    set: { if !$0 { model.pendingShare = nil } }
+                ), titleVisibility: .visible) {
+                    Button(tr("shared_follow")) { chooseShare(follow: true) }
+                    Button(tr("shared_copy")) { chooseShare(follow: false) }
+                    Button(tr("cancel"), role: .cancel) { model.pendingShare = nil }
+                } message: {
+                    Text(tr("shared_choice_message"))
+                }
+                // Lo nuevo de las playlists que se siguen.
+                .task { await model.refreshFollowed() }
                 .task {
                     // Capturas del CI: poner a sonar el primer resultado
                     // (SURCO_PLAY: con el reproductor chico sobre otra pantalla).
@@ -69,6 +82,15 @@ struct ContentView: View {
         .preferredColorScheme(p.dark ? .dark : .light)
         .environment(\.palette, p)
         .toolbarBackground(p.panel, for: .tabBar)
+    }
+
+    /// Eligió qué hacer con el link compartido: se suma y se abre en
+    /// Biblioteca.
+    private func chooseShare(follow: Bool) {
+        guard let link = model.pendingShare else { return }
+        model.pendingShare = nil
+        tab = 2
+        Task { await model.openShared(link, follow: follow) }
     }
 }
 

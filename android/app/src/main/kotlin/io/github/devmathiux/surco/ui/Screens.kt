@@ -153,7 +153,25 @@ fun SurcoScreen(vm: SurcoViewModel, player: PlayerConnection, initialLink: Strin
                 }
             }
         }
+        if (vm.pendingShare != null) ShareChoiceDialog(vm)
     }
+}
+
+/** Llegó una playlist por link: seguirla o guardar una copia. */
+@Composable
+private fun ShareChoiceDialog(vm: SurcoViewModel) {
+    AlertDialog(
+        onDismissRequest = { vm.pendingShare = null },
+        containerColor = P.panel,
+        title = { Text(stringResource(R.string.shared_choice_title), color = P.text) },
+        text = { Text(stringResource(R.string.shared_choice_message), color = P.textSecondary) },
+        confirmButton = {
+            TextButton(onClick = { vm.openShared(follow = true) }) { Text(stringResource(R.string.shared_follow), color = P.accent) }
+        },
+        dismissButton = {
+            TextButton(onClick = { vm.openShared(follow = false) }) { Text(stringResource(R.string.shared_copy), color = P.accent) }
+        },
+    )
 }
 
 @Composable
@@ -284,7 +302,10 @@ private fun PlaylistScreen(vm: SurcoViewModel, player: PlayerConnection, id: Str
                     TextButton(onClick = { reordering = false }) { Text(stringResource(R.string.sort_done), color = P.accent) }
                     return@Header
                 }
-                if (detail.songs.size > 1) {
+                if (detail.followed) {
+                    TextButton(onClick = { vm.keepCopy(detail.id) }) { Text(stringResource(R.string.keep_copy), color = P.accent) }
+                }
+                if (detail.editable && detail.songs.size > 1) {
                     Box {
                         IconButton(onClick = { sorting = true }) {
                             Icon(Icons.AutoMirrored.Filled.Sort, stringResource(R.string.sort), tint = P.textSecondary)
@@ -299,7 +320,7 @@ private fun PlaylistScreen(vm: SurcoViewModel, player: PlayerConnection, id: Str
                         }
                     }
                 }
-                if (detail.songs.isNotEmpty()) {
+                if (detail.songs.isNotEmpty() && !detail.followed) {
                     val context = LocalContext.current
                     IconButton(onClick = {
                         vm.share(detail.id) { link ->
@@ -310,7 +331,7 @@ private fun PlaylistScreen(vm: SurcoViewModel, player: PlayerConnection, id: Str
                         }
                     }) { Icon(Icons.Filled.Share, stringResource(R.string.share_link), tint = P.textSecondary) }
                 }
-                if (!vm.isFavoritesPlaylist(detail.id)) {
+                if (!vm.isFavoritesPlaylist(detail.id) && !detail.followed) {
                     IconButton(onClick = { renaming = true }) { Icon(Icons.Filled.Edit, stringResource(R.string.rename), tint = P.textSecondary) }
                 }
                 if (!vm.isFavoritesPlaylist(detail.id)) {
@@ -329,6 +350,9 @@ private fun PlaylistScreen(vm: SurcoViewModel, player: PlayerConnection, id: Str
                         pluralStringResource(R.plurals.songs, detail.songs.size, detail.songs.size),
                         color = P.textSecondary,
                     )
+                    if (detail.followed) {
+                        Text(stringResource(R.string.followed_hint), color = P.textSecondary, style = MaterialTheme.typography.bodySmall)
+                    }
                     Spacer(Modifier.height(10.dp))
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         PillButton(
@@ -398,7 +422,8 @@ private fun PlaylistScreen(vm: SurcoViewModel, player: PlayerConnection, id: Str
                 },
             )
         }
-        recsSection(vm, player, detail.id, detail.name)
+        // Las seguidas no se editan: agregar recomendadas no aplica.
+        if (!detail.followed) recsSection(vm, player, detail.id, detail.name)
     }
     if (renaming) {
         NameDialog(stringResource(R.string.rename), detail.name, stringResource(R.string.save), onDone = { vm.rename(detail.id, it) }, onClose = { renaming = false })

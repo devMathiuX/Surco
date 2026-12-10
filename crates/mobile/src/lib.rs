@@ -23,6 +23,7 @@ mod account;
 mod library;
 mod recs;
 mod share;
+pub use share::FollowRefresh;
 mod youtube;
 
 pub use account::SyncSummary;
@@ -233,8 +234,11 @@ pub struct PlaylistDetail {
     pub songs: Vec<Song>,
     /// Video ya elegido de cada canción (para la portada), si se sabe.
     pub videos: Vec<Option<String>>,
-    /// Es propia (o favoritas): se le pueden sacar canciones.
+    /// Se le pueden agregar y sacar canciones (todas menos la radio y las
+    /// que se siguen).
     pub editable: bool,
+    /// Se sigue: se actualiza sola con lo que cambia su dueño.
+    pub followed: bool,
 }
 
 impl From<Playlist> for PlaylistDetail {
@@ -245,6 +249,7 @@ impl From<Playlist> for PlaylistDetail {
             videos: vec![None; p.tracks.len()],
             songs: p.tracks.into_iter().map(Song::from).collect(),
             editable: false,
+            followed: false,
         }
     }
 }
@@ -438,10 +443,12 @@ impl Core {
             .iter()
             .map(|t| self.resolver.cached(t).map(|m| m.youtube_id))
             .collect();
-        let editable = stored.source == library::OWN_SOURCE;
+        let editable = library::editable_source(&stored.source);
+        let followed = stored.source == surco_storage::share::FOLLOWED_SOURCE;
         PlaylistDetail {
             videos,
             editable,
+            followed,
             ..stored.playlist.into()
         }
     }
@@ -573,7 +580,7 @@ impl Core {
     /// YouTube Music (link con `list=`) y la guarda.
     pub async fn import_spotify(&self, link: String) -> Result<ImportResult> {
         if surco_storage::share::parse_code(&link).is_some() {
-            return self.open_shared(link).await;
+            return self.open_shared(link, false).await;
         }
         if let Some(list) = surco_provider::youtube_playlist_id(&link) {
             return self.import_youtube(&list).await;

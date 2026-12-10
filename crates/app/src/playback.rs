@@ -177,6 +177,9 @@ impl Surco {
         p: usize,
         change: impl FnOnce(&mut Vec<Track>),
     ) -> Task<Message> {
+        if self.followed(p) {
+            return Task::none();
+        }
         let Some((playlist, source)) = self.playlists.get_mut(p) else {
             return Task::none();
         };

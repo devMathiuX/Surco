@@ -15,6 +15,13 @@ pub const FAV_ID: &str = "favoritos";
 /// Origen de las playlists hechas en la app (el mismo que la PC).
 pub const OWN_SOURCE: &str = "propia";
 
+/// Se le pueden agregar y sacar canciones a mano: todas menos la radio, que
+/// se arma sola, y las que se siguen (las cambia su dueño). Las importadas también (lo agregado queda hasta que se
+/// vuelva a importar la misma playlist).
+pub fn editable_source(source: &str) -> bool {
+    source != "radio" && source != surco_storage::share::FOLLOWED_SOURCE
+}
+
 /// Playlists del inicio.
 const HOME_PLAYLISTS: usize = 8;
 /// Canciones escuchadas hace poco en el inicio.
@@ -56,6 +63,17 @@ impl Core {
             .into_iter()
             .find(|p| p.playlist.id == id)
             .ok_or_else(|| SurcoError::Invalid(format!("no existe la playlist {id}")))
+    }
+
+    /// La playlist, si se puede editar a mano (ver [`editable_source`]).
+    pub(crate) fn editable(&self, id: &str) -> Result<StoredPlaylist> {
+        let stored = self.stored(id)?;
+        if !editable_source(&stored.source) {
+            return Err(SurcoError::Invalid(
+                "esta playlist no se puede editar: guardá una copia para cambiarla".into(),
+            ));
+        }
+        Ok(stored)
     }
 
     pub(crate) fn save(&self, stored: &StoredPlaylist) -> Result<()> {
@@ -201,7 +219,7 @@ impl Core {
     /// Agrega una canción al final de una playlist. `false` si ya estaba.
     pub fn add_to_playlist(&self, id: String, song: Song) -> Result<bool> {
         let track = Track::from(song);
-        let mut stored = self.stored(&id)?;
+        let mut stored = self.editable(&id)?;
         if stored.playlist.tracks.iter().any(|t| same_song(t, &track)) {
             return Ok(false);
         }
@@ -212,7 +230,7 @@ impl Core {
 
     /// Saca la canción de la posición `index`.
     pub fn remove_from_playlist(&self, id: String, index: u32) -> Result<PlaylistDetail> {
-        let mut stored = self.stored(&id)?;
+        let mut stored = self.editable(&id)?;
         let i = index as usize;
         if i >= stored.playlist.tracks.len() {
             return Err(SurcoError::Invalid(
@@ -226,7 +244,7 @@ impl Core {
 
     /// Mueve la canción de `from` a `to` (arrastrándola).
     pub fn move_in_playlist(&self, id: String, from: u32, to: u32) -> Result<PlaylistDetail> {
-        let mut stored = self.stored(&id)?;
+        let mut stored = self.editable(&id)?;
         surco_core::move_item(&mut stored.playlist.tracks, from as usize, to as usize);
         self.save(&stored)?;
         Ok(self.detail(stored))
@@ -234,7 +252,7 @@ impl Core {
 
     /// Ordena la playlist (queda guardado así).
     pub fn sort_playlist(&self, id: String, by: SortOrder) -> Result<PlaylistDetail> {
-        let mut stored = self.stored(&id)?;
+        let mut stored = self.editable(&id)?;
         surco_core::sort_tracks(&mut stored.playlist.tracks, by.into());
         self.save(&stored)?;
         Ok(self.detail(stored))
@@ -245,6 +263,7 @@ impl Core {
         if name.is_empty() {
             return Err(SurcoError::Invalid("la playlist necesita un nombre".into()));
         }
+        self.editable(&id)?;
         Ok(self.store()?.rename_playlist(&id, name)?)
     }
 
@@ -255,13 +274,14 @@ impl Core {
         Ok(self.store()?.set_playlist_order(&ids)?)
     }
 
-    /// Las playlists donde se puede agregar a mano (propias y favoritas).
+    /// Las playlists donde se puede agregar a mano: propias, favoritas e
+    /// importadas (Spotify, YouTube, CSV), como en la PC. La radio no.
     pub fn own_playlists(&self) -> Result<Vec<PlaylistSummary>> {
         Ok(self
             .store()?
             .playlists()?
             .iter()
-            .filter(|p| p.source == OWN_SOURCE)
+            .filter(|p| editable_source(&p.source))
             .map(|p| self.summary(p))
             .collect())
     }
@@ -338,6 +358,28 @@ mod tests {
         core.rename_playlist(p.id.clone(), "Otra".into()).unwrap();
         assert_eq!(core.own_playlists().unwrap()[0].name, "Otra");
         assert!(core.create_playlist("  ".into()).is_err());
+    }
+
+    #[test]
+    fn imported_playlists_accept_songs() {
+        let core = core();
+        let imported = StoredPlaylist {
+            playlist: Playlist {
+                id: "spotify:abc".into(),
+                name: "De Spotify".into(),
+                tracks: vec![Track::from(song("A"))],
+            },
+            source: "spotify".into(),
+        };
+        core.save(&imported).unwrap();
+        let lists = core.own_playlists().unwrap();
+        assert!(lists.iter().any(|p| p.id == "spotify:abc"));
+        assert!(core
+            .add_to_playlist("spotify:abc".into(), song("B"))
+            .unwrap());
+        let d = core.playlist("spotify:abc".into()).unwrap();
+        assert_eq!(d.songs.len(), 2);
+        assert!(d.editable);
     }
 
     #[test]

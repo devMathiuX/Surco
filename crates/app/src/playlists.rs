@@ -18,6 +18,8 @@ use crate::{skeleton, theme, Message, Notice, Screen, Surco, RUNTIME};
 pub const RENAME_INPUT: &str = "rename-input";
 /// Origen de las playlists creadas en Surco.
 pub const OWN_SOURCE: &str = "propia";
+/// Playlist que se sigue por link: la cambia su dueño, acá no se edita.
+pub use surco_storage::share::FOLLOWED_SOURCE;
 /// Recomendadas que se muestran al final de una playlist.
 const RECS_SHOWN: usize = 10;
 /// Videos que se piden al Mix de cada semilla.
@@ -128,7 +130,17 @@ impl Surco {
         self.persist_selected();
     }
 
+    /// La playlist `p` se sigue por link (no se edita a mano).
+    pub(crate) fn followed(&self, p: usize) -> bool {
+        self.playlists
+            .get(p)
+            .is_some_and(|(_, source)| source == FOLLOWED_SOURCE)
+    }
+
     pub(crate) fn start_rename(&mut self, index: usize) -> Task<Message> {
+        if self.followed(index) {
+            return Task::none();
+        }
         let Some((p, _)) = self.playlists.get(index) else {
             return Task::none();
         };
@@ -194,6 +206,9 @@ impl Surco {
 
     /// Agrega una canción al final de una playlist.
     pub(crate) fn add_to_playlist(&mut self, p: usize, track: Track) {
+        if self.followed(p) {
+            return;
+        }
         let Some((playlist, source)) = self.playlists.get_mut(p) else {
             return;
         };
@@ -233,6 +248,9 @@ impl Surco {
 
     /// Quita la canción `i` de la playlist `p`.
     pub(crate) fn remove_from_playlist(&mut self, p: usize, i: usize) {
+        if self.followed(p) {
+            return;
+        }
         let Some((playlist, source)) = self.playlists.get_mut(p) else {
             return;
         };
@@ -681,8 +699,11 @@ impl Surco {
         };
         let mut playlists = Column::new().spacing(2);
         let mut others = 0;
-        for (i, (p, _)) in self.playlists.iter().enumerate() {
-            if menu.from.is_some_and(|(fp, _)| fp == i) || p.id == crate::favorites::FAV_ID {
+        for (i, (p, source)) in self.playlists.iter().enumerate() {
+            if menu.from.is_some_and(|(fp, _)| fp == i)
+                || p.id == crate::favorites::FAV_ID
+                || source == FOLLOWED_SOURCE
+            {
                 continue;
             }
             others += 1;
@@ -770,10 +791,8 @@ impl Surco {
                 scrollable(playlists).height(Length::Shrink),
             ));
         }
-        if let Some((p, _)) = menu
-            .from
-            .and_then(|(p, _)| self.playlists.get(p).map(|x| (p, x)))
-        {
+        let removable = menu.from.filter(|&(p, _)| !self.followed(p));
+        if let Some((p, _)) = removable.and_then(|(p, _)| self.playlists.get(p).map(|x| (p, x))) {
             let name = &self.playlists[p].0.name;
             col = col.push(option(
                 trf!("Quitar de «{name}»", "Remove from “{name}”"),
@@ -782,7 +801,7 @@ impl Surco {
             ));
         }
         // Alto aproximado, para saber si entra abajo del mouse.
-        let rows = 4 + others + usize::from(menu.from.is_some());
+        let rows = 4 + others + usize::from(removable.is_some());
         let extra = if others > 0 { 30.0 } else { 0.0 };
         let height = (70.0 + rows as f32 * 37.0 + extra).min(MENU_MAX);
         let card = container(col.clip(true))

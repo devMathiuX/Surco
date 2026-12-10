@@ -10,7 +10,7 @@ options:
 settings:
   base:
     # La versión real la pone build-ipa.sh desde Cargo.toml.
-    MARKETING_VERSION: "1.9.3"
+    MARKETING_VERSION: "1.9.4"
     CURRENT_PROJECT_VERSION: "1"
     SWIFT_VERSION: "5.10"
     DEVELOPMENT_TEAM: ""

@@ -501,7 +501,8 @@ impl Surco {
                         "sincronizado"
                     );
                 }
-                self.reload_synced(&report.changed)
+                let reload = self.reload_synced(&report.changed);
+                Task::batch([reload, self.reshare()])
             }
             Err(SyncError::SignedOut) => {
                 let task = self.account_update(AccountMsg::SignOut);
@@ -559,7 +560,7 @@ impl Surco {
     }
 
     /// Recarga las playlists manteniendo la abierta y la que suena.
-    fn reload_playlists(&mut self) {
+    pub(crate) fn reload_playlists(&mut self) {
         let Some(list) = self.store.as_ref().and_then(|s| s.playlists().ok()) else {
             return;
         };
