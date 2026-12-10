@@ -28,6 +28,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.CornerBasedShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -117,7 +118,9 @@ fun Modifier.glass(p: Palette, shape: Shape, tint: Color = Color.Unspecified): M
                 effects = {
                     vibrancy()
                     blur(3.dp.toPx())
-                    lens(14.dp.toPx(), 28.dp.toPx())
+                    // La lente solo sabe de esquinas redondeadas (con otra
+                    // forma, como la barra de abajo, la librería tira error).
+                    if (shape is CornerBasedShape) lens(14.dp.toPx(), 28.dp.toPx())
                 },
                 onDrawSurface = {
                     drawRect(p.card)

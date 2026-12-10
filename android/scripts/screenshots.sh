@@ -27,6 +27,11 @@ shot() {
   adb shell am start -W -n "$PKG/io.github.devmathiux.surco.MainActivity" "$@" >/dev/null
   sleep "$wait"
   adb exec-out screencap -p > "$OUT/$name.png"
+  # Si se cerró sola, el error queda junto a las capturas.
+  if ! adb shell pidof "$PKG" >/dev/null; then
+    echo "La app se cerró en $name"
+    adb logcat -d -b crash > "$OUT/$name-error.txt" || true
+  fi
   echo "Captura: $OUT/$name.png"
 }
 
