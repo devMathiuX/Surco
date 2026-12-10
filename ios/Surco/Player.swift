@@ -515,6 +515,16 @@ final class Player {
     /// Cada 2 s: si debería estar sonando y no avanza hace 8 s (o falló a
     /// mitad de canción), la recarga desde donde iba.
     private func checkStuck() {
+        if AudioLog.file != nil, let item = player.currentItem {
+            let ranges = item.loadedTimeRanges.map {
+                let r = $0.timeRangeValue
+                return String(format: "%.1f-%.1f", r.start.seconds, (r.start + r.duration).seconds)
+            }
+            AudioLog.write(String(format: "t=%.1f ", player.currentTime().seconds)
+                + "estado=\(player.timeControlStatus.rawValue) "
+                + "espera=\(player.reasonForWaitingToPlay?.rawValue ?? "-") item=\(item.status.rawValue) "
+                + "cargado=\(ranges) duracion=\(item.duration.seconds) error=\(item.error.map { "\($0)" } ?? "-")")
+        }
         guard playing, !loading, outgoing == nil, index != nil, let item = player.currentItem else {
             stuckSince = nil
             lastTime = -1

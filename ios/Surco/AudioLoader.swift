@@ -26,6 +26,25 @@ final class AudioLoader: NSObject, AVAssetResourceLoaderDelegate {
         self.core = core
     }
 
+    /// Pruebas del CI (YouTube no le da audio): `SURCO_FAKE_AUDIO=<archivo>`
+    /// (en Documents) sirve ese m4a para cualquier video, por los mismos
+    /// pedazos que el audio de verdad.
+    static let fake: Data? = ProcessInfo.processInfo.environment["SURCO_FAKE_AUDIO"].flatMap {
+        let dir = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+        return try? Data(contentsOf: dir.appendingPathComponent($0))
+    }
+
+    /// Un pedazo del audio: del núcleo (YouTube) o del archivo de prueba.
+    static func read(_ core: Core, video: String, start: UInt64, length: UInt64) async throws -> AudioChunk {
+        if let fake {
+            try await Task.sleep(for: .milliseconds(200))
+            let total = UInt64(fake.count)
+            let from = Int(min(start, total)), to = Int(min(start + length, total))
+            return AudioChunk(data: fake.subdata(in: from..<to), total: total, mime: "audio/mp4")
+        }
+        return try await core.readAudio(videoId: video, start: start, length: length)
+    }
+
     static func url(video: String) -> URL {
         URL(string: "\(scheme)://\(video)") ?? URL(fileURLWithPath: "/")
     }
@@ -38,15 +57,23 @@ final class AudioLoader: NSObject, AVAssetResourceLoaderDelegate {
               let video = request.request.url?.host else { return false }
         let key = ObjectIdentifier(request)
         let core = core
+        let id = String(UInt(bitPattern: key.hashValue) % 10000)
+        AudioLog.write("pedido \(id) \(video) desde=\(request.dataRequest?.requestedOffset ?? -1) "
+            + "largo=\(request.dataRequest?.requestedLength ?? -1) "
+            + "hastaElFinal=\(request.dataRequest?.requestsAllDataToEndOfResource ?? false) "
+            + "info=\(request.contentInformationRequest != nil)")
         tasks[key] = Task.detached { [weak self] in
             do {
                 try await Self.serve(request, video: video, core: core)
                 request.finishLoading()
+                AudioLog.write("pedido \(id) terminado en \(request.dataRequest?.currentOffset ?? -1)")
             } catch is CancellationError {
                 // AVPlayer ya no lo quiere (seek o cambio de canción).
+                AudioLog.write("pedido \(id) cancelado")
             } catch {
                 Self.lastError = message(error)
                 request.finishLoading(with: error)
+                AudioLog.write("pedido \(id) error: \(error)")
             }
             self?.queue.async { self?.tasks[key] = nil }
         }
@@ -57,6 +84,8 @@ final class AudioLoader: NSObject, AVAssetResourceLoaderDelegate {
         _ resourceLoader: AVAssetResourceLoader,
         didCancel request: AVAssetResourceLoadingRequest
     ) {
+        AudioLog.write("pedido \(UInt(bitPattern: ObjectIdentifier(request).hashValue) % 10000) lo cancela AVPlayer "
+            + "en \(request.dataRequest?.currentOffset ?? -1)")
         tasks.removeValue(forKey: ObjectIdentifier(request))?.cancel()
     }
 
@@ -73,8 +102,8 @@ final class AudioLoader: NSObject, AVAssetResourceLoaderDelegate {
                 total = known
             } else {
                 let start = UInt64(max(request.dataRequest?.requestedOffset ?? 0, 0))
-                let piece = try await core.readAudio(
-                    videoId: video, start: start, length: start == 0 ? firstChunk : chunk
+                let piece = try await read(
+                    core, video: video, start: start, length: start == 0 ? firstChunk : chunk
                 )
                 total = piece.total
                 first = piece
@@ -100,7 +129,7 @@ final class AudioLoader: NSObject, AVAssetResourceLoaderDelegate {
             } else if let cached = await AudioPrefetch.shared.chunk(video, offset: offset, length: length) {
                 piece = cached
             } else {
-                piece = try await core.readAudio(videoId: video, start: offset, length: length)
+                piece = try await read(core, video: video, start: offset, length: length)
             }
             if piece.data.isEmpty { break }
             var bytes = piece.data
@@ -157,8 +186,8 @@ actor AudioPrefetch {
         defer { tasks[video] = nil }
         var offset: UInt64 = 0
         while !Task.isCancelled {
-            guard let piece = try? await core.readAudio(
-                videoId: video, start: offset, length: AudioLoader.chunk
+            guard let piece = try? await AudioLoader.read(
+                core, video: video, start: offset, length: AudioLoader.chunk
             ), !piece.data.isEmpty else { return }
             var entry = entries[video] ?? Entry(total: piece.total)
             guard UInt64(entry.data.count) == offset else { return }
@@ -180,6 +209,31 @@ actor AudioPrefetch {
             let old = order.removeFirst()
             entries[old] = nil
             tasks.removeValue(forKey: old)?.cancel()
+        }
+    }
+}
+
+/// Registro del audio para las pruebas del CI (`SURCO_AUDIO_LOG=1`): queda
+/// en Documents/audio-log.txt.
+enum AudioLog {
+    static let file: URL? = ProcessInfo.processInfo.environment["SURCO_AUDIO_LOG"].map { _ in
+        FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("audio-log.txt")
+    }
+    private static let lock = NSLock()
+    private static let start = Date()
+
+    static func write(_ line: @autoclosure () -> String) {
+        guard let file else { return }
+        let text = String(format: "%7.2f ", Date().timeIntervalSince(start)) + line() + "\n"
+        lock.lock()
+        defer { lock.unlock() }
+        if let handle = try? FileHandle(forWritingTo: file) {
+            handle.seekToEndOfFile()
+            handle.write(Data(text.utf8))
+            try? handle.close()
+        } else {
+            try? Data(text.utf8).write(to: file)
         }
     }
 }
