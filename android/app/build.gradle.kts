@@ -27,7 +27,7 @@ fun signingValue(env: String, prop: String): String? =
 
 android {
     namespace = "io.github.devmathiux.surco"
-    compileSdk = 35
+    compileSdk = 36
 
     defaultConfig {
         applicationId = "io.github.devmathiux.surco"
