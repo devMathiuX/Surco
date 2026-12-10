@@ -102,7 +102,7 @@ val Palettes: List<Palette> = listOf(
     Palette(
         "glow", true, 10.dp, Color(0xFF09090F), Color(0xFF13131C), rgba(1f, 1f, 1f, 0.03f), rgba(1f, 1f, 1f, 0.08f),
         rgba(1f, 1f, 1f, 0.08f), Color(0xFFECECF4), Color(0xFF8B8BA3), Color(0xFF8B7CF6), Color(0xFF0B0B12),
-        backdrop = Brush.radialGradient(listOf(Color(0xFF2A1F5C), Color(0xFF09090F))),
+        backdrop = Brush.radialGradient(listOf(Color(0xFF16112A), Color(0xFF09090F))),
     ),
     Palette(
         "minimal", true, 0.dp, Color(0xFF111111), Color(0xFF1A1A1A), Color(0xFF161616), Color(0xFF262626),

@@ -101,14 +101,14 @@ const GLOW: ([f32; 3], &[Blob]) = (
             y: 0.42,
             r: 0.75,
             color: rgb(0x4B32B8),
-            strength: 0.55,
+            strength: 0.30,
         },
         Blob {
             x: 0.22,
             y: 0.95,
             r: 0.60,
             color: rgb(0x1F2A78),
-            strength: 0.30,
+            strength: 0.18,
         },
     ],
 );
