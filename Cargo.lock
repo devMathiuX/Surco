@@ -1478,7 +1478,7 @@ dependencies = [
 
 [[package]]
 name = "eval_resolver"
-version = "1.9.5"
+version = "1.9.6"
 dependencies = [
  "anyhow",
  "surco-provider",
@@ -5199,7 +5199,7 @@ checksum = "13c2bddecc57b384dee18652358fb23172facb8a2c51ccc10d74c157bdea3292"
 
 [[package]]
 name = "surco"
-version = "1.9.5"
+version = "1.9.6"
 dependencies = [
  "anyhow",
  "chacha20poly1305",
@@ -5232,7 +5232,7 @@ dependencies = [
 
 [[package]]
 name = "surco-core"
-version = "1.9.5"
+version = "1.9.6"
 dependencies = [
  "serde",
  "thiserror 2.0.21",
@@ -5240,7 +5240,7 @@ dependencies = [
 
 [[package]]
 name = "surco-mobile"
-version = "1.9.5"
+version = "1.9.6"
 dependencies = [
  "reqwest",
  "serde_json",
@@ -5258,7 +5258,7 @@ dependencies = [
 
 [[package]]
 name = "surco-player"
-version = "1.9.5"
+version = "1.9.6"
 dependencies = [
  "reqwest",
  "rodio",
@@ -5272,7 +5272,7 @@ dependencies = [
 
 [[package]]
 name = "surco-provider"
-version = "1.9.5"
+version = "1.9.6"
 dependencies = [
  "flate2",
  "reqwest",
@@ -5287,7 +5287,7 @@ dependencies = [
 
 [[package]]
 name = "surco-resolver"
-version = "1.9.5"
+version = "1.9.6"
 dependencies = [
  "serde",
  "strsim",
@@ -5300,7 +5300,7 @@ dependencies = [
 
 [[package]]
 name = "surco-spotify"
-version = "1.9.5"
+version = "1.9.6"
 dependencies = [
  "reqwest",
  "serde",
@@ -5313,7 +5313,7 @@ dependencies = [
 
 [[package]]
 name = "surco-storage"
-version = "1.9.5"
+version = "1.9.6"
 dependencies = [
  "rusqlite",
  "serde",
@@ -5328,7 +5328,7 @@ dependencies = [
 
 [[package]]
 name = "surco-sync"
-version = "1.9.5"
+version = "1.9.6"
 dependencies = [
  "reqwest",
  "serde",

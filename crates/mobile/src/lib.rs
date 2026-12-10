@@ -50,6 +50,10 @@ const COVERS: usize = 4;
 /// Videos que se piden al Mix como máximo.
 const MAX_MIX: u32 = 50;
 
+/// Tope para bajar un pedazo de audio (1 MiB): con mala señal tarda, pero
+/// una conexión colgada no puede dejar la canción parada para siempre.
+const READ_AUDIO_TIMEOUT: Duration = Duration::from_secs(30);
+
 /// Errores que ve Kotlin (como excepción con el mensaje).
 #[derive(Debug, thiserror::Error, uniffi::Error)]
 #[uniffi(flat_error)]
@@ -827,19 +831,31 @@ impl Core {
         use reqwest::header::{CONTENT_RANGE, RANGE, USER_AGENT};
         let end = start + length.max(1) - 1;
         let mut refresh = false;
-        for _ in 0..3 {
+        let mut last = SurcoError::Network("la URL del audio sigue dando 403".into());
+        for attempt in 0..4 {
+            if attempt > 0 && !refresh {
+                // Se cortó la conexión: un respiro antes de reintentar.
+                tokio::time::sleep(Duration::from_millis(500 * attempt)).await;
+            }
             let stream = self.stream(video_id.clone(), refresh).await?;
+            refresh = false;
+            // Sin tope, una conexión que se cuelga deja a AVPlayer esperando
+            // para siempre (la canción se queda parada a mitad).
             let mut request = self
                 .stream_http
                 .get(&stream.url)
-                .header(RANGE, format!("bytes={start}-{end}"));
+                .header(RANGE, format!("bytes={start}-{end}"))
+                .timeout(READ_AUDIO_TIMEOUT);
             if let Some(agent) = &stream.user_agent {
                 request = request.header(USER_AGENT, agent);
             }
-            let response = request
-                .send()
-                .await
-                .map_err(|e| SurcoError::Network(chain(&e)))?;
+            let response = match request.send().await {
+                Ok(r) => r,
+                Err(e) => {
+                    last = SurcoError::Network(chain(&e));
+                    continue;
+                }
+            };
             let status = response.status();
             if status.as_u16() == 403 || status.as_u16() == 410 {
                 refresh = true;
@@ -856,20 +872,20 @@ impl Core {
                 .and_then(|v| v.rsplit('/').next())
                 .and_then(|v| v.parse::<u64>().ok())
                 .or_else(|| response.content_length().map(|l| start + l));
-            let data = response
-                .bytes()
-                .await
-                .map_err(|e| SurcoError::Network(chain(&e)))?
-                .to_vec();
+            let data = match response.bytes().await {
+                Ok(d) => d.to_vec(),
+                Err(e) => {
+                    last = SurcoError::Network(chain(&e));
+                    continue;
+                }
+            };
             return Ok(AudioChunk {
                 total: total.unwrap_or(start + data.len() as u64),
                 data,
                 mime: stream.mime,
             });
         }
-        Err(SurcoError::Network(
-            "la URL del audio sigue dando 403".into(),
-        ))
+        Err(last)
     }
 
     /// Anota en el historial que empezó a sonar una canción.
