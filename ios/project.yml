@@ -47,6 +47,9 @@ targets:
       path: Surco/Info.plist
       properties:
         UIBackgroundModes: [audio]
+        # Documents (registro del audio) visible en la app Archivos.
+        UIFileSharingEnabled: true
+        LSSupportsOpeningDocumentsInPlace: true
         # Links de playlists compartidas (surco://p/<código>).
         CFBundleURLTypes:
           - CFBundleURLName: io.github.devmathiux.surco

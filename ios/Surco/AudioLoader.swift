@@ -186,7 +186,11 @@ actor AudioPrefetch {
     }
 
     private func download(_ video: String, core: Core) async {
-        defer { tasks[video] = nil }
+        AudioLog.write("precarga \(video) empieza")
+        defer {
+            tasks[video] = nil
+            AudioLog.write("precarga \(video) termina con \(entries[video]?.data.count ?? 0) bytes")
+        }
         var offset: UInt64 = 0
         while !Task.isCancelled {
             guard let piece = try? await AudioLoader.read(
@@ -216,21 +220,34 @@ actor AudioPrefetch {
     }
 }
 
-/// Registro del audio para las pruebas del CI (`SURCO_AUDIO_LOG=1`): queda
-/// en Documents/audio-log.txt.
+/// Registro del audio (pedidos de AVPlayer y estado del reproductor), en
+/// Documents/audio-log.txt: se ve desde la app Archivos (En mi iPhone >
+/// Surco) para mandarlo si una canción se traba. Pasados 256 KB el anterior
+/// queda como audio-log-anterior.txt.
 enum AudioLog {
-    static let file: URL? = ProcessInfo.processInfo.environment["SURCO_AUDIO_LOG"].map { _ in
-        FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent("audio-log.txt")
-    }
+    static let file: URL? = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)
+        .first?.appendingPathComponent("audio-log.txt")
     private static let lock = NSLock()
     private static let start = Date()
+    private static let limit = 256 << 10
+    private static let stamp: DateFormatter = {
+        let f = DateFormatter()
+        f.dateFormat = "HH:mm:ss.SSS"
+        return f
+    }()
 
     static func write(_ line: @autoclosure () -> String) {
         guard let file else { return }
-        let text = String(format: "%7.2f ", Date().timeIntervalSince(start)) + line() + "\n"
+        let text = stamp.string(from: Date())
+            + String(format: " %7.2f ", Date().timeIntervalSince(start)) + line() + "\n"
         lock.lock()
         defer { lock.unlock() }
+        let fm = FileManager.default
+        if let size = (try? fm.attributesOfItem(atPath: file.path))?[.size] as? Int, size > limit {
+            let old = file.deletingLastPathComponent().appendingPathComponent("audio-log-anterior.txt")
+            try? fm.removeItem(at: old)
+            try? fm.moveItem(at: file, to: old)
+        }
         if let handle = try? FileHandle(forWritingTo: file) {
             handle.seekToEndOfFile()
             handle.write(Data(text.utf8))

@@ -328,6 +328,7 @@ final class Player {
     private func load(_ i: Int, at start: Double = 0) {
         guard queue.indices.contains(i) else { return }
         if !recovering { recoveries = 0 }
+        AudioLog.write("cargar \(i) desde \(start) recargas=\(recoveries)")
         recovering = false
         stuckSince = nil
         index = i
@@ -379,6 +380,7 @@ final class Player {
             let failed = observed.status == .failed
             let text = AudioLoader.lastError ?? observed.error.map { message($0) }
             let ready = observed.status == .readyToPlay
+            AudioLog.write("item \(video) estado=\(observed.status.rawValue) error=\(text ?? "-")")
             Task { @MainActor in
                 guard let self else { return }
                 if failed { self.error = text ?? tr("error_play") }
@@ -395,6 +397,8 @@ final class Player {
         ) { [weak self] _ in
             MainActor.assumeIsolated {
                 guard let self else { return }
+                AudioLog.write(String(format: "terminó en %.1f (duración %.1f)",
+                                      self.player.currentTime().seconds, self.knownDuration))
                 if self.sleepEnd {
                     // Temporizador "al terminar esta canción": queda lista la
                     // siguiente, en pausa.
@@ -443,6 +447,7 @@ final class Player {
             let real = Double(secs) + 1
             self.knownDuration = real
             self.duration = real
+            AudioLog.write("duración de YouTube \(real) s")
             playerItem.forwardPlaybackEndTime = CMTime(seconds: real, preferredTimescale: 600)
             self.updateNowPlaying()
         }
@@ -518,7 +523,7 @@ final class Player {
     /// Cada 2 s: si debería estar sonando y no avanza hace 8 s (o falló a
     /// mitad de canción), la recarga desde donde iba.
     private func checkStuck() {
-        if AudioLog.file != nil, let item = player.currentItem {
+        if playing || loading, let item = player.currentItem {
             let ranges = item.loadedTimeRanges.map {
                 let r = $0.timeRangeValue
                 return String(format: "%.1f-%.1f", r.start.seconds, (r.start + r.duration).seconds)
@@ -571,6 +576,7 @@ final class Player {
         }
         recoveries += 1
         recovering = true
+        AudioLog.write("recargar (vez \(recoveries))")
         let t = player.currentTime().seconds
         let at = t.isFinite && t > 0 ? t : position
         load(index, at: max(0, at - 1))
@@ -688,6 +694,7 @@ final class Player {
     /// El de reserva pasa a ser `player` con la siguiente; el otro termina
     /// su canción bajando el volumen.
     private func startFade(to i: Int, video: String, item: AVPlayerItem, length: Double) {
+        AudioLog.write("transición a \(i) (\(video)) de \(length) s")
         outgoingGain = normalize ? normalizeGain(loudnessDb: loudnessDb) : 1
         detachObservers()
         let old = player

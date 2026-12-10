@@ -97,7 +97,7 @@ audio_test() {
   xcrun simctl terminate "$DEVICE" "$BUNDLE" 2>/dev/null || true
   rm -f "$DOCS/audio-log.txt"
   env SIMCTL_CHILD_SURCO_LANG=es SIMCTL_CHILD_SURCO_SCREEN=player SIMCTL_CHILD_SURCO_QUERY="cerati" \
-    SIMCTL_CHILD_SURCO_FAKE_AUDIO=fake-audio.m4a SIMCTL_CHILD_SURCO_AUDIO_LOG=1 "$@" \
+    SIMCTL_CHILD_SURCO_FAKE_AUDIO=fake-audio.m4a "$@" \
     xcrun simctl launch "$DEVICE" "$BUNDLE"
   for i in 1 2 3 4 5 6 7 8 9 10; do
     sleep 10
