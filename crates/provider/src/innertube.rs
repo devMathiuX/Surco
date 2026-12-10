@@ -116,7 +116,12 @@ async fn search_raw(query: &str, params: &str) -> Result<Value> {
 pub async fn search(query: &str, n: usize) -> Result<Vec<SearchResult>> {
     let r = search_raw(query, ONLY_VIDEOS).await.and_then(|v| {
         let videos: Vec<_> = items(&v).filter_map(video).take(n).collect();
-        if videos.is_empty() {
+        if videos.is_empty() && age_gated(&v) {
+            // YouTube esconde toda la búsqueda detrás de "confirmá tu edad"
+            // por alguna palabra (pasa con "Arcángel - Po' encima"). No es
+            // una falla: con otras palabras sí trae resultados.
+            Ok(Vec::new())
+        } else if videos.is_empty() {
             Err(Error::Parse("la búsqueda directa no trajo videos".into()))
         } else {
             Ok(videos)
@@ -318,6 +323,42 @@ fn items(v: &Value) -> impl Iterator<Item = &Value> {
         .flatten()
         .filter_map(|s| s["itemSectionRenderer"]["contents"].as_array())
         .flatten()
+}
+
+/// La búsqueda vino vacía con el aviso de "confirmá tu edad".
+fn age_gated(v: &Value) -> bool {
+    items(v).any(|i| i.get("backgroundPromoRenderer").is_some())
+}
+
+/// Título y canal de un video (para cuando se pega un link). Usa `next`,
+/// que contesta aunque `player` pida confirmar que no sos un bot.
+pub async fn video_info(id: &str) -> Result<SearchResult> {
+    let body = json!({
+        "context": {"client": {"clientName": "WEB", "clientVersion": WEB_VERSION, "hl": "en", "gl": "US"}},
+        "videoId": id,
+    });
+    let v = post(client(), "next", body, &[]).await?;
+    parse_video_info(id, &v)
+        .ok_or_else(|| Error::Parse("YouTube no devolvió los datos del video".into()))
+}
+
+fn parse_video_info(id: &str, v: &Value) -> Option<SearchResult> {
+    let parts =
+        v["contents"]["twoColumnWatchNextResults"]["results"]["results"]["contents"].as_array()?;
+    let primary = parts
+        .iter()
+        .find_map(|p| p.get("videoPrimaryInfoRenderer"))?;
+    let channel = parts
+        .iter()
+        .find_map(|p| p.get("videoSecondaryInfoRenderer"))
+        .and_then(|s| text(&s["owner"]["videoOwnerRenderer"]["title"]));
+    Some(SearchResult {
+        id: id.to_owned(),
+        title: text(&primary["title"])?,
+        channel,
+        duration: None,
+        views: None,
+    })
 }
 
 /// Texto de un campo `{simpleText}` o `{runs: [{text}]}`.

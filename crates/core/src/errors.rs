@@ -19,6 +19,8 @@ pub enum ErrorKind {
     Server,
     /// YouTube da el video solo a una cuenta mayor de edad.
     AgeRestricted,
+    /// No se encontró la canción en YouTube (hay que elegir el video a mano).
+    NotFound,
     /// Otra cosa.
     Other,
 }
@@ -117,6 +119,9 @@ pub fn classify(text: &str) -> ErrorKind {
     ]) {
         return ErrorKind::Server;
     }
+    if has(&["no encontramos esta canción"]) {
+        return ErrorKind::NotFound;
+    }
     ErrorKind::Other
 }
 
@@ -141,6 +146,14 @@ pub fn is_readable(text: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn cancion_no_encontrada() {
+        assert_eq!(
+            classify("resolver: No encontramos esta canción en YouTube"),
+            ErrorKind::NotFound
+        );
+    }
 
     #[test]
     fn sin_internet() {

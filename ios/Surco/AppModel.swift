@@ -264,6 +264,30 @@ final class AppModel {
         return try await core.videoOptions(song: song)
     }
 
+    /// Búsqueda de entrada para elegir el video a mano (título y artistas).
+    func manualQuery(_ song: Song) -> String {
+        core?.manualQuery(song: song) ?? song.title
+    }
+
+    /// Busca a mano el video de una canción (palabras o link de YouTube).
+    func findVideos(_ song: Song, query: String) async throws -> [Video] {
+        guard let core else { throw CancellationError() }
+        return try await core.findVideos(song: song, query: query)
+    }
+
+    /// El usuario eligió un video (de la lista, de su búsqueda o de un
+    /// link): queda guardado y, si suena, sigue con ese video.
+    func useVideo(_ song: Song, video: Video) {
+        do {
+            _ = try core?.useVideo(song: song, video: video)
+            player?.changeVideo(for: song, to: video.id)
+            notice = tr("change_video_done")
+            reload()
+        } catch {
+            notice = message(error)
+        }
+    }
+
     /// Elige otro video para la canción: queda guardado y, si suena, sigue
     /// con ese video desde el mismo segundo.
     func chooseVideo(_ song: Song, video: String) {

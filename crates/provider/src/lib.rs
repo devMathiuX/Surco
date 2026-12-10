@@ -37,7 +37,9 @@ pub use deno::{download_deno, refresh_deno, set_tools_dir, DENO_BINARY};
 pub use http_stream::{download_all, download_all_with, HttpStream, StreamProgress};
 pub use login::{Login, BROWSERS};
 pub use reqwest::Client as HttpClient;
-pub use video_track::{clean_channel, split_title, track_from, youtube_playlist_id};
+pub use video_track::{
+    clean_channel, split_title, track_from, youtube_playlist_id, youtube_video_id,
+};
 pub use ytdlp::{js_runtime, Listing, SearchResult, StreamInfo, YtDlp, AUDIO_FORMAT, BINARY_NAME};
 
 /// Errores de este crate.

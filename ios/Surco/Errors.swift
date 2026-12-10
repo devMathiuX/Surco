@@ -83,6 +83,7 @@ func friendly(_ raw: String, context: String? = nil) -> String {
     case .timeout: return tr("error_timeout")
     case .blocked: return tr("error_blocked")
     case .server: return tr("error_server")
+    case .notFound: return tr("error_not_found")
     case .other:
         if readableError(message: raw) {
             return context.map { "\($0): \(raw)" } ?? raw

@@ -842,13 +842,28 @@ impl Surco {
                         .into()
                 }
                 Some(TrackRes::Failed(e)) => tooltip(
-                    text(tr!("sin match", "no match"))
-                        .size(theme::SIZE_S)
-                        .style(theme::error_text),
-                    container(text(crate::errors::short(e)).size(theme::SIZE_S))
-                        .padding(8)
-                        .max_width(360)
-                        .style(theme::surface),
+                    button(
+                        text(tr!("sin match", "no match"))
+                            .size(theme::SIZE_S)
+                            .style(theme::error_text),
+                    )
+                    .on_press(Message::OpenChooser(Some((index, i))))
+                    .padding([2, 8])
+                    .style(theme::ghost_button),
+                    container(
+                        text(format!(
+                            "{} {}",
+                            crate::errors::short(e),
+                            tr!(
+                                "Tocá para elegir el video vos.",
+                                "Click to pick the video yourself."
+                            )
+                        ))
+                        .size(theme::SIZE_S),
+                    )
+                    .padding(8)
+                    .max_width(360)
+                    .style(theme::surface),
                     tooltip::Position::Left,
                 )
                 .into(),
@@ -1430,23 +1445,27 @@ impl Surco {
         ])
     }
 
-    /// Lista de candidatos para elegir el video de la canción `at`.
+    /// Selector del video de la canción `at`: los candidatos que encontró
+    /// Surco y un campo para buscar a mano o pegar un link de YouTube.
     fn chooser_body(&self, at: (usize, usize)) -> Option<Element<'_, Message>> {
         let track = self.track(at)?;
-        let Some(TrackRes::Done(m)) = self.resolution(track) else {
-            return None;
+        let key = surco_resolver::cache_key(track);
+        let (chosen, found, failed) = match self.resolution(track) {
+            Some(TrackRes::Done(m)) => (Some(m.youtube_id.as_str()), &m.candidates[..], false),
+            Some(TrackRes::Failed(_)) => (None, &[][..], true),
+            _ => (None, &[][..], false),
         };
-        if m.candidates.len() < 2 {
-            return Some(
-                text(tr!("Buscando otros videos…", "Looking for other videos…"))
-                    .size(theme::SIZE_S)
-                    .style(theme::secondary_text)
-                    .into(),
-            );
-        }
+        let searched = self.pick.results.as_ref().and_then(|r| r.as_ref().ok());
+        let researching = self.researching.contains(&key) && found.len() < 2;
+        // Lo buscado a mano reemplaza a los candidatos de Surco.
+        let shown: &[surco_resolver::Scored] = match searched {
+            Some(list) => list,
+            None if found.len() >= 2 || (found.len() == 1 && !researching) => found,
+            None => &[],
+        };
         let mut list = Column::new().spacing(2);
-        for c in &m.candidates {
-            let chosen = c.candidate.id == m.youtube_id;
+        for c in shown {
+            let is_chosen = chosen == Some(c.candidate.id.as_str());
             let dur = c
                 .candidate
                 .duration_secs
@@ -1481,32 +1500,41 @@ impl Surco {
                 .on_press(Message::ChooseVideo(c.candidate.id.clone()))
                 .padding([4, 8])
                 .width(Length::Fill)
-                .style(theme::list_button(chosen)),
+                .style(theme::list_button(is_chosen)),
             );
         }
-        let header = row![
-            text(trf!(
-                "Elegí el video para «{}» ({} canciones de YouTube; el número es el puntaje)",
-                "Pick the video for “{}” ({} YouTube songs; the number is the score)",
+        let title = if shown.len() < 2 {
+            trf!(
+                "Elegí el video para «{}»",
+                "Pick the video for “{}”",
+                track.title
+            )
+        } else {
+            trf!(
+                "Elegí el video para «{}» ({} videos de YouTube; el número es el puntaje)",
+                "Pick the video for “{}” ({} YouTube videos; the number is the score)",
                 track.title,
-                m.candidates.len()
-            ))
-            .size(theme::SIZE_S)
-            .width(Length::Fill),
+                shown.len()
+            )
+        };
+        let header = row![
+            text(title).size(theme::SIZE_S).width(Length::Fill),
             button(text(tr!("Cerrar", "Close")).size(theme::SIZE_S))
                 .on_press(Message::OpenChooser(None))
                 .padding([2, 8])
                 .style(theme::ghost_button),
         ]
         .align_y(Alignment::Center);
-        Some(
-            column![
-                header,
-                crate::smooth::smooth(scrollable(list).height(Length::Shrink))
-            ]
-            .spacing(8)
-            .into(),
-        )
+        let mut body = column![header, self.pick_field()].spacing(8);
+        if let Some(status) = self.pick_status(failed, researching) {
+            body = body.push(status);
+        }
+        if !shown.is_empty() {
+            body = body.push(crate::smooth::smooth(
+                scrollable(list).height(Length::Shrink),
+            ));
+        }
+        Some(body.into())
     }
 }
 

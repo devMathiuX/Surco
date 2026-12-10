@@ -1,7 +1,8 @@
 import SwiftUI
 
-/// Elegir otro video para una canción (si el que eligió Surco no es el
-/// correcto). Busca más opciones si tenía pocas.
+/// Elegir el video de una canción (si el que eligió Surco no es el
+/// correcto, o si no encontró ninguno): los candidatos, y un campo para
+/// buscar con otras palabras o pegar un link de YouTube.
 struct ChangeVideoSheet: View {
     @Environment(AppModel.self) private var model
     @Environment(\.palette) private var p
@@ -9,41 +10,58 @@ struct ChangeVideoSheet: View {
     let item: QueueItem
     @State private var options: Resolved?
     @State private var failed = false
+    @State private var query = ""
+    @State private var found: [Video]?
+    @State private var searching = false
+    @State private var searchError: String?
 
     var body: some View {
         NavigationStack {
             ZStack {
                 p.panel.ignoresSafeArea()
-                if let options, !options.candidates.isEmpty {
-                    let chosen = item.video ?? options.youtubeId
-                    List {
-                        Text(tr("change_video_hint"))
-                            .font(.footnote)
-                            .foregroundStyle(p.secondary)
-                            .listRowBackground(Color.clear)
-                        ForEach(options.candidates, id: \.id) { video in
-                            Button {
-                                if let song = item.song, video.id != chosen {
-                                    model.chooseVideo(song, video: video.id)
-                                }
-                                dismiss()
-                            } label: {
-                                row(video, chosen: video.id == chosen)
-                            }
-                            .buttonStyle(.plain)
-                            .listRowBackground(Color.clear)
+                let chosen = item.video ?? options?.youtubeId
+                List {
+                    HStack(spacing: 8) {
+                        TextField(tr("pick_placeholder"), text: $query)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                            .submitLabel(.search)
+                            .onSubmit(search)
+                        Button(action: search) {
+                            Image(systemName: "magnifyingglass")
                         }
+                        .disabled(searching || query.trimmingCharacters(in: .whitespaces).isEmpty)
+                        .accessibilityLabel(tr("search_action"))
                     }
-                    .listStyle(.plain)
-                    .scrollContentBackground(.hidden)
-                } else if failed || options != nil {
-                    ContentUnavailableView(tr("change_video_failed"), systemImage: "exclamationmark.triangle")
-                } else {
-                    VStack(spacing: 12) {
-                        ProgressView()
-                        Text(tr("change_video_loading")).foregroundStyle(p.secondary)
+                    .padding(10)
+                    .background(p.background.opacity(0.5), in: RoundedRectangle(cornerRadius: 10))
+                    .listRowBackground(Color.clear)
+                    if let status {
+                        HStack(spacing: 10) {
+                            if searching || (options == nil && !failed && found == nil) {
+                                ProgressView()
+                            }
+                            Text(status)
+                                .font(.footnote)
+                                .foregroundStyle(p.secondary)
+                        }
+                        .listRowBackground(Color.clear)
+                    }
+                    ForEach(shown, id: \.id) { video in
+                        Button {
+                            if let song = item.song, video.id != chosen {
+                                model.useVideo(song, video: video)
+                            }
+                            dismiss()
+                        } label: {
+                            row(video, chosen: video.id == chosen)
+                        }
+                        .buttonStyle(.plain)
+                        .listRowBackground(Color.clear)
                     }
                 }
+                .listStyle(.plain)
+                .scrollContentBackground(.hidden)
             }
             .navigationTitle(tr("change_video"))
             .navigationBarTitleDisplayMode(.inline)
@@ -58,11 +76,42 @@ struct ChangeVideoSheet: View {
                 failed = true
                 return
             }
+            query = model.manualQuery(song)
             do {
                 options = try await model.videoOptions(song)
             } catch {
                 failed = true
             }
+        }
+    }
+
+    /// Lo buscado a mano reemplaza a los candidatos de Surco.
+    private var shown: [Video] {
+        found ?? options?.candidates ?? []
+    }
+
+    private var status: String? {
+        if searching { return tr("pick_searching") }
+        if let searchError { return searchError }
+        if let found { return found.isEmpty ? tr("pick_nothing") : nil }
+        if options == nil && !failed { return tr("change_video_loading") }
+        if shown.isEmpty { return tr("pick_not_found") }
+        return tr("change_video_hint")
+    }
+
+    private func search() {
+        let q = query.trimmingCharacters(in: .whitespaces)
+        guard let song = item.song, !q.isEmpty, !searching else { return }
+        searching = true
+        searchError = nil
+        Task {
+            do {
+                found = try await model.findVideos(song, query: q)
+            } catch {
+                found = nil
+                searchError = message(error)
+            }
+            searching = false
         }
     }
 
