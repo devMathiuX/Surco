@@ -115,8 +115,55 @@ pub fn youtube_playlist_id(input: &str) -> Option<String> {
         .map(str::to_owned)
 }
 
+/// Si es un link a un video de YouTube o YouTube Music, su ID
+/// (`watch?v=`, `youtu.be/`, `shorts/`, `live/`, `embed/`).
+pub fn youtube_video_id(input: &str) -> Option<String> {
+    let s = input.trim();
+    let rest = s
+        .strip_prefix("https://")
+        .or_else(|| s.strip_prefix("http://"))
+        .unwrap_or(s);
+    let (host, path) = rest.split_once('/').unwrap_or((rest, ""));
+    let host = host.to_ascii_lowercase();
+    let valid = |id: &str| {
+        id.len() == 11
+            && id
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+    };
+    let id = if host == "youtu.be" {
+        path.split(['?', '&', '#', '/']).next()
+    } else if host == "youtube.com" || host.ends_with(".youtube.com") {
+        let (path, query) = path.split_once('?').unwrap_or((path, ""));
+        let by_path = ["shorts/", "live/", "embed/"]
+            .iter()
+            .find_map(|p| path.strip_prefix(p))
+            .map(|rest| rest.split(['/', '#']).next().unwrap_or(rest));
+        by_path.or_else(|| query.split(['&', '#']).find_map(|kv| kv.strip_prefix("v=")))
+    } else {
+        None
+    }?;
+    valid(id).then(|| id.to_owned())
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn video_links() {
+        use super::youtube_video_id as id;
+        let want = Some("hNE7OcIf7cA".to_owned());
+        assert_eq!(id("https://youtu.be/hNE7OcIf7cA?si=abc"), want);
+        assert_eq!(
+            id("https://www.youtube.com/watch?v=hNE7OcIf7cA&list=RDx"),
+            want
+        );
+        assert_eq!(id("music.youtube.com/watch?v=hNE7OcIf7cA"), want);
+        assert_eq!(id("https://m.youtube.com/shorts/hNE7OcIf7cA"), want);
+        assert_eq!(id("Arcángel - Po' encima"), None);
+        assert_eq!(id("https://www.youtube.com/playlist?list=PL123"), None);
+        assert_eq!(id("https://example.com/watch?v=hNE7OcIf7cA"), None);
+    }
+
     use super::*;
     use std::time::Duration;
     #[test]

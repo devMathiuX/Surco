@@ -575,6 +575,9 @@ impl Surco {
         else {
             return Task::none();
         };
+        if !self.researching.insert(key.clone()) {
+            return Task::none();
+        }
         let job = rt.spawn(async move { resolver.research(&track).await });
         Task::perform(
             async move {
@@ -595,9 +598,10 @@ impl Surco {
         let (Some(track), Some(resolver)) = (self.track(at).cloned(), self.resolver.clone()) else {
             return Task::none();
         };
-        let Some(m) = resolver.choose(&track, video) else {
+        let Some(candidate) = self.picked_candidate(&track, video) else {
             return Task::none();
         };
+        let m = resolver.choose_candidate(&track, candidate);
         let key = cache_key(&track);
         self.persist_match(&key, &m);
         self.resolutions.insert(key, TrackRes::Done(m));

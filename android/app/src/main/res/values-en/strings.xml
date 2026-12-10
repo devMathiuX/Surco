@@ -3,9 +3,36 @@
     <string name="nav_home">Home</string>
     <string name="nav_search">Search</string>
     <string name="nav_library">Library</string>
-    <string name="greeting_morning">Good morning</string>
-    <string name="greeting_afternoon">Good afternoon</string>
-    <string name="greeting_night">Good evening</string>
+    <string-array name="greetings_morning">
+        <item>Good morning, listener</item>
+        <item>Morning, music lover</item>
+        <item>Up you get, first song\'s on</item>
+        <item>Side A: here we go</item>
+        <item>Coffee and songs</item>
+        <item>First spin of the day</item>
+    </string-array>
+    <string-array name="greetings_afternoon">
+        <item>Flip the record</item>
+        <item>Good afternoon, listener</item>
+        <item>The afternoon wants another song</item>
+        <item>One more and we keep going</item>
+        <item>After-lunch tunes</item>
+        <item>Mid-record, the best part</item>
+    </string-array>
+    <string-array name="greetings_night">
+        <item>Good evening, listener</item>
+        <item>Side B, the best one</item>
+        <item>Dim the lights, turn it up</item>
+        <item>The night has its playlist</item>
+        <item>One last spin before bed</item>
+    </string-array>
+    <string-array name="greetings_late">
+        <item>Songs for insomniacs</item>
+        <item>Still up? I\'ll keep you company</item>
+        <item>The groove never sleeps</item>
+        <item>Late-night radio</item>
+        <item>For those still awake</item>
+    </string-array>
     <string name="home_recent_playlists">Recently played</string>
     <string name="home_recent_songs">Recent songs</string>
     <string name="home_top">Your most played</string>
@@ -25,6 +52,8 @@
     <string name="error_timeout">The connection is too slow. Try again.</string>
     <string name="error_blocked">YouTube blocked the request. Try again later.</string>
     <string name="error_server">The service isn\'t responding. Try again later.</string>
+    <string name="error_not_found">We couldn\'t find this song on YouTube. Pick the video from ⋮ › Change the video.</string>
+    <string name="search_action">Search</string>
     <string name="error_generic">Something went wrong. Try again.</string>
     <string name="error_play">Couldn\'t play</string>
     <string name="share_text">Listen to “%1$s” on Surco: %2$s</string>
@@ -153,6 +182,10 @@
     <string name="change_video_loading">Looking for other videos…</string>
     <string name="change_video_failed">Couldn\'t look for other videos</string>
     <string name="change_video_done">Now playing with that video</string>
+    <string name="pick_placeholder">Other words or a YouTube link</string>
+    <string name="pick_searching">Searching…</string>
+    <string name="pick_nothing">Nothing found. Try other words.</string>
+    <string name="pick_not_found">We couldn\'t find it on YouTube. Search with other words or paste the video\'s link.</string>
     <string name="unknown_channel">unknown channel</string>
     <string name="sleep_timer">Sleep timer</string>
     <string name="sleep_minutes">In %1$d minutes</string>

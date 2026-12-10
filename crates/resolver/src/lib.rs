@@ -29,7 +29,7 @@ pub use score::Breakdown;
 pub enum Error {
     #[error("búsqueda en YouTube: {0}")]
     Search(String),
-    #[error("no encontré ningún video para esta canción")]
+    #[error("No encontramos esta canción en YouTube")]
     NoResults,
 }
 
@@ -39,6 +39,8 @@ pub type Result<T, E = Error> = std::result::Result<T, E>;
 pub const DOUBTFUL: u8 = Resolution::DOUBTFUL_THRESHOLD;
 /// Resultados por búsqueda.
 pub const SEARCH_RESULTS: usize = 5;
+/// Resultados de una búsqueda a mano.
+pub const MANUAL_RESULTS: usize = 10;
 /// Búsquedas simultáneas como máximo.
 pub const MAX_CONCURRENT: usize = 3;
 
@@ -119,6 +121,44 @@ pub fn build_query(track: &Track) -> String {
     match track.main_artist() {
         "" => clean.title,
         artist => format!("{artist} - {}", clean.title),
+    }
+}
+
+/// Otras búsquedas para cuando la principal no trae nada (YouTube a veces
+/// esconde todos los resultados de una búsqueda detrás de "confirmá tu
+/// edad"): título con los invitados, el título tal cual y el título solo.
+pub fn fallback_queries(track: &Track) -> Vec<String> {
+    let clean = clean_title(&track.title);
+    let mut others: Vec<&str> = track.artists.iter().skip(1).map(String::as_str).collect();
+    for f in &clean.featured {
+        if !others.iter().any(|o| o.eq_ignore_ascii_case(f)) {
+            others.push(f);
+        }
+    }
+    let mut out = Vec::new();
+    if !others.is_empty() {
+        out.push(format!("{} {}", clean.title, others.join(" ")));
+    }
+    out.push(track.title.trim().to_owned());
+    out.push(clean.title.clone());
+    let main = build_query(track);
+    let mut seen = vec![main];
+    out.retain(|q| {
+        let fresh = !q.is_empty() && !seen.contains(q);
+        seen.push(q.clone());
+        fresh
+    });
+    out
+}
+
+/// Query para buscar a mano (lo que aparece escrito al elegir el video):
+/// título limpio y todos los artistas.
+pub fn manual_query(track: &Track) -> String {
+    let clean = clean_title(&track.title);
+    if track.artists.is_empty() {
+        clean.title
+    } else {
+        format!("{} {}", clean.title, track.artists.join(" "))
     }
 }
 
@@ -235,6 +275,17 @@ impl Resolver {
                 self.searcher.search(&query, SEARCH_RESULTS).await?
             }
         };
+        if candidates.is_empty() {
+            for alt in fallback_queries(track) {
+                tracing::debug!(%alt, "la búsqueda no trajo nada, pruebo con otras palabras");
+                if let Ok(found) = self.searcher.search(&alt, SEARCH_RESULTS).await {
+                    if !found.is_empty() {
+                        candidates = found;
+                        break;
+                    }
+                }
+            }
+        }
         let mut ranked = rank(track, candidates.clone());
 
         if ranked.first().is_none_or(|b| b.score < DOUBTFUL) {
@@ -293,6 +344,56 @@ impl Resolver {
             cache.insert(cache_key(track), m.clone());
         }
         Ok(m)
+    }
+
+    /// Búsqueda a mano (con lo que escribió el usuario) para elegir el video
+    /// de una canción. No cambia nada hasta que se elija uno.
+    pub async fn search_for(&self, track: &Track, query: &str) -> Result<Vec<Scored>> {
+        let _permit = self
+            .limit
+            .acquire()
+            .await
+            .map_err(|e| Error::Search(e.to_string()))?;
+        let found = self.searcher.search(query.trim(), MANUAL_RESULTS).await?;
+        if found.is_empty() {
+            return Err(Error::NoResults);
+        }
+        Ok(rank(track, found))
+    }
+
+    /// El usuario eligió un video (de los candidatos, de su búsqueda o de un
+    /// link). Queda como elegido a mano: no lo cambia el resolver.
+    pub fn choose_candidate(&self, track: &Track, candidate: Candidate) -> Match {
+        let breakdown = score::score(track, &clean_title(&track.title), &candidate);
+        let scored = Scored {
+            score: breakdown.total(),
+            breakdown,
+            candidate,
+        };
+        let key = cache_key(track);
+        let mut cache = self.cache.lock().unwrap_or_else(|e| e.into_inner());
+        let m = cache.entry(key).or_insert_with(|| Match {
+            youtube_id: String::new(),
+            score: 0,
+            manual: true,
+            candidates: Vec::new(),
+        });
+        let score = match m
+            .candidates
+            .iter()
+            .find(|c| c.candidate.id == scored.candidate.id)
+        {
+            Some(c) => c.score,
+            None => {
+                let score = scored.score;
+                m.candidates.insert(0, scored.clone());
+                score
+            }
+        };
+        m.youtube_id = scored.candidate.id;
+        m.score = score;
+        m.manual = true;
+        m.clone()
     }
 
     /// El usuario eligió otro candidato a mano.
@@ -419,6 +520,62 @@ mod tests {
         assert!(m.manual && !m.is_doubtful());
         assert!(r.choose(&t, "nope").is_none());
         assert_eq!(r.cached(&t).unwrap().youtube_id, "cover");
+    }
+
+    #[test]
+    fn fallback_queries_use_guests() {
+        let mut t = track("Po' encima (feat. Bryant Myers)", "Arcángel", 211, "x");
+        assert_eq!(
+            fallback_queries(&t),
+            [
+                "Po' encima Bryant Myers",
+                "Po' encima (feat. Bryant Myers)",
+                "Po' encima"
+            ]
+        );
+        t.artists.push("Bryant Myers".into());
+        assert_eq!(fallback_queries(&t)[0], "Po' encima Bryant Myers");
+        assert_eq!(manual_query(&t), "Po' encima Arcángel Bryant Myers");
+    }
+
+    /// Buscador que no trae nada con el artista principal (como YouTube con
+    /// "Arcángel - Po' encima", que pide confirmar la edad).
+    struct Gated;
+
+    impl Searcher for Gated {
+        fn search<'a>(&'a self, query: &'a str, _: usize) -> BoxFuture<'a, Result<Vec<Candidate>>> {
+            Box::pin(async move {
+                if query.contains("Arcángel") {
+                    return Ok(Vec::new());
+                }
+                Ok(vec![cand(
+                    "po",
+                    "Arcángel, Bryant Myers - Po' Encima",
+                    "Arcangel",
+                    211.0,
+                )])
+            })
+        }
+    }
+
+    #[tokio::test]
+    async fn empty_search_tries_other_words() {
+        let r = Resolver::new(Arc::new(Gated));
+        let t = track("Po' encima (feat. Bryant Myers)", "Arcángel", 211, "x");
+        assert_eq!(r.resolve(&t).await.unwrap().youtube_id, "po");
+    }
+
+    #[tokio::test]
+    async fn manual_pick_without_match() {
+        let r = Resolver::new(Arc::new(Gated));
+        let t = track("Algo", "Arcángel", 200, "y");
+        let m = r.choose_candidate(&t, cand("link", "Algo (video)", "Alguien", 200.0));
+        assert!(m.manual && !m.is_doubtful());
+        assert_eq!(m.youtube_id, "link");
+        assert_eq!(r.cached(&t).unwrap().youtube_id, "link");
+        // Uno que ya era candidato conserva su puntaje.
+        let m = r.choose_candidate(&t, cand("link", "Algo (video)", "Alguien", 200.0));
+        assert_eq!(m.candidates.len(), 1);
     }
 
     #[tokio::test]

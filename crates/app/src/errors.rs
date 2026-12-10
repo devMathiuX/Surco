@@ -57,6 +57,10 @@ fn kind_text(raw: &str) -> Option<String> {
             "Este video tiene restricción de edad. Conectá una cuenta de Google mayor de edad en Ajustes > Cuenta.",
             "This video is age-restricted. Connect an adult Google account in Settings > Account."
         ),
+        ErrorKind::NotFound => tr!(
+            "No encontramos esta canción en YouTube",
+            "We couldn't find this song on YouTube"
+        ),
         ErrorKind::Other => return None,
     };
     Some(t.into())
