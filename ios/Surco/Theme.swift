@@ -55,7 +55,7 @@ struct ThemePalette: Equatable {
                      onAccent: .white),
         ThemePalette(id: "glass", dark: true, radius: 12, background: Color(hex: 0x111827),
                      panel: Color(red: 0.09, green: 0.10, blue: 0.17, opacity: 0.97),
-                     surface: .white.opacity(0.05), raised: .white.opacity(0.10), border: .white.opacity(0.20),
+                     surface: .white.opacity(0.04), raised: .white.opacity(0.08), border: .white.opacity(0.22),
                      text: Color(hex: 0xF4F6FB), secondary: Color(red: 0.90, green: 0.93, blue: 1, opacity: 0.66),
                      accent: Color(hex: 0x9DB2FF), onAccent: Color(hex: 0x0E1020),
                      backdrop: [Color(hex: 0x1E2A5A), Color(hex: 0x3B2160), Color(hex: 0x0F3B4F)]),
@@ -175,8 +175,8 @@ struct Backdrop: View {
         GeometryReader { geo in
             let w = geo.size.width, h = geo.size.height
             ZStack {
-                Circle().fill(p.accent.opacity(0.70)).frame(width: w * 0.9).position(x: w * 0.85, y: h * 0.12)
-                Circle().fill(p.accent2.opacity(0.55)).frame(width: w * 0.8).position(x: w * 0.1, y: h * 0.48)
+                Circle().fill(p.accent.opacity(0.80)).frame(width: w * 0.9).position(x: w * 0.85, y: h * 0.12)
+                Circle().fill(p.accent2.opacity(0.65)).frame(width: w * 0.8).position(x: w * 0.1, y: h * 0.48)
                 Circle().fill(p.accent.opacity(0.50)).frame(width: w * 0.7).position(x: w * 0.8, y: h * 0.85)
             }
             .blur(radius: 70)
@@ -204,7 +204,7 @@ private struct Surface<S: InsettableShape>: ViewModifier {
             // pasar el color del fondo (el material solo lo agrisaba), y un
             // reflejo arriba hace que la tarjeta se vea iluminada.
             content.background {
-                shape.fill(.ultraThinMaterial).opacity(0.45)
+                shape.fill(.ultraThinMaterial).opacity(0.25)
                     .overlay(shape.fill(fill))
                     .overlay(shape.fill(LinearGradient(colors: [.white.opacity(0.10), .clear],
                                                        startPoint: .top, endPoint: .center)))

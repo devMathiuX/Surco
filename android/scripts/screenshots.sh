@@ -10,6 +10,8 @@ PKG=io.github.devmathiux.surco.debug
 mkdir -p "$OUT"
 
 adb install -r -g "$APK"
+# En castellano, como la usa mathiux (Android 13+).
+adb shell cmd locale set-app-locales "$PKG" --locales es-UY || true
 # Barra de estado limpia (9:41, batería llena) como en el iPhone.
 adb shell settings put global sysui_demo_allowed 1
 adb shell am broadcast -a com.android.systemui.demo -e command enter >/dev/null
@@ -34,6 +36,6 @@ shot 00-importar 40 --es surco_screen playlist --es surco_import "$LINK" --es su
 for t in glass glow; do
   shot "$t-inicio" 8 --es surco_theme "$t"
   shot "$t-biblioteca" 8 --es surco_theme "$t" --es surco_screen library
-  shot "$t-playlist" 12 --es surco_theme "$t" --es surco_screen playlist
+  shot "$t-playlist" 20 --es surco_theme "$t" --es surco_screen playlist
 done
 shot dark-inicio 8 --es surco_theme dark
