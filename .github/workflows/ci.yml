@@ -12,7 +12,9 @@ env:
 # Release al publicar una versión (tag v*).
 jobs:
   check:
-    runs-on: ubuntu-latest
+    # ubuntu-latest pasó a 26.04 y su imagen no trae los paquetes de Ubuntu
+    # (no encuentra libasound2-dev).
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -29,7 +31,7 @@ jobs:
   # App de Android: el núcleo (crates/mobile) con el NDK y el APK con Gradle.
   # El APK de prueba (debug) queda para bajar desde el run.
   android:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
