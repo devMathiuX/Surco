@@ -186,8 +186,9 @@ struct Backdrop: View {
 
 extension View {
     /// Fondo de tarjetas, botones y del reproductor chico. En Vidrio y Brillo
-    /// es vidrio tipo Liquid Glass: desenfoca lo que hay atrás (en vez de
-    /// dejarlo ver tal cual), con un borde con brillo arriba.
+    /// es vidrio: en iOS 26 o más nuevo el Liquid Glass del sistema
+    /// (refracta los bordes y brilla con la luz); antes, una imitación con
+    /// material y un borde con brillo arriba.
     func surface<S: InsettableShape>(_ fill: Color, in shape: S) -> some View {
         modifier(Surface(fill: fill, shape: shape))
     }
@@ -200,23 +201,38 @@ private struct Surface<S: InsettableShape>: ViewModifier {
 
     func body(content: Content) -> some View {
         if p.glassy {
-            // El material va a media opacidad: desenfoca un poco pero deja
-            // pasar el color del fondo (el material solo lo agrisaba), y un
-            // reflejo arriba hace que la tarjeta se vea iluminada.
-            content.background {
-                shape.fill(.ultraThinMaterial).opacity(0.25)
-                    .overlay(shape.fill(fill))
-                    .overlay(shape.fill(LinearGradient(colors: [.white.opacity(0.10), .clear],
-                                                       startPoint: .top, endPoint: .center)))
-                    .overlay(
-                        shape.strokeBorder(
-                            LinearGradient(colors: [.white.opacity(0.5), .white.opacity(0.06), .white.opacity(0.2)],
-                                           startPoint: .topLeading, endPoint: .bottomTrailing),
-                            lineWidth: 0.8))
-                    .shadow(color: .black.opacity(0.12), radius: 10, y: 5)
+            #if compiler(>=6.2)
+            if #available(iOS 26.0, *) {
+                // Variante transparente (.clear): deja pasar casi toda la luz
+                // del fondo. Lo marcado (filtro elegido, preset) va teñido
+                // con el acento.
+                content.glassEffect(fill == p.accent ? .clear.tint(p.accent.opacity(0.7)) : .clear, in: shape)
+            } else {
+                imitation(content)
             }
+            #else
+            imitation(content)
+            #endif
         } else {
             content.background(fill, in: shape)
+        }
+    }
+
+    /// iOS 17 a 25: el material va a un cuarto de opacidad (desenfoca un poco
+    /// pero deja pasar el color del fondo) y un reflejo arriba hace que la
+    /// tarjeta se vea iluminada.
+    private func imitation(_ content: Content) -> some View {
+        content.background {
+            shape.fill(.ultraThinMaterial).opacity(0.25)
+                .overlay(shape.fill(fill))
+                .overlay(shape.fill(LinearGradient(colors: [.white.opacity(0.10), .clear],
+                                                   startPoint: .top, endPoint: .center)))
+                .overlay(
+                    shape.strokeBorder(
+                        LinearGradient(colors: [.white.opacity(0.5), .white.opacity(0.06), .white.opacity(0.2)],
+                                       startPoint: .topLeading, endPoint: .bottomTrailing),
+                        lineWidth: 0.8))
+                .shadow(color: .black.opacity(0.12), radius: 10, y: 5)
         }
     }
 }
