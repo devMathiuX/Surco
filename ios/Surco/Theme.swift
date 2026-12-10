@@ -66,7 +66,7 @@ struct ThemePalette: Equatable {
                      surface: .white.opacity(0.03), raised: .white.opacity(0.07), border: .white.opacity(0.12),
                      text: Color(hex: 0xECECF4), secondary: Color(hex: 0x8B8BA3), accent: Color(hex: 0x8B7CF6),
                      onAccent: Color(hex: 0x0B0B12),
-                     backdrop: [Color(hex: 0x3A2A7A), Color(hex: 0x09090F)], radialBackdrop: true),
+                     backdrop: [Color(hex: 0x16112A), Color(hex: 0x09090F)], radialBackdrop: true),
         ThemePalette(id: "minimal", dark: true, radius: 0, background: Color(hex: 0x111111), panel: Color(hex: 0x1A1A1A),
                      surface: Color(hex: 0x161616), raised: Color(hex: 0x262626), border: Color(hex: 0x2A2A2A),
                      text: Color(hex: 0xE6E6E6), secondary: Color(hex: 0x8C8C8C), accent: Color(hex: 0xE6E6E6),
@@ -175,9 +175,13 @@ struct Backdrop: View {
         GeometryReader { geo in
             let w = geo.size.width, h = geo.size.height
             ZStack {
-                Circle().fill(p.accent.opacity(0.80)).frame(width: w * 0.9).position(x: w * 0.85, y: h * 0.12)
-                Circle().fill(p.accent2.opacity(0.65)).frame(width: w * 0.8).position(x: w * 0.1, y: h * 0.48)
-                Circle().fill(p.accent.opacity(0.50)).frame(width: w * 0.7).position(x: w * 0.8, y: h * 0.85)
+                // Brillo: manda el fondo oscuro y los destellos son un detalle.
+                let k = p.id == "glow" ? 0.25 : 1.0
+                Circle().fill(p.accent.opacity(0.80 * k)).frame(width: w * 0.9).position(x: w * 0.85, y: h * 0.12)
+                Circle().fill(p.accent2.opacity(0.65 * k)).frame(width: w * 0.8).position(x: w * 0.1, y: h * 0.48)
+                if p.id != "glow" {
+                    Circle().fill(p.accent.opacity(0.50)).frame(width: w * 0.7).position(x: w * 0.8, y: h * 0.85)
+                }
             }
             .blur(radius: 70)
         }

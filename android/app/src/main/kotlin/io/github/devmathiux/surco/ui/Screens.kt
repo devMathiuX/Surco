@@ -183,9 +183,11 @@ private fun Blobs(p: Palette) {
             radius = r,
             center = Offset(x, y),
         )
-        blob(p.accent.copy(alpha = 0.55f), w * 0.85f, h * 0.12f, w * 0.75f)
-        blob(p.accent2.copy(alpha = 0.40f), w * 0.1f, h * 0.48f, w * 0.7f)
-        blob(p.accent.copy(alpha = 0.35f), w * 0.8f, h * 0.85f, w * 0.6f)
+        // Brillo: manda el fondo oscuro y los destellos son un detalle.
+        val k = if (p.id == "glow") 0.35f else 1f
+        blob(p.accent.copy(alpha = 0.55f * k), w * 0.85f, h * 0.12f, w * 0.75f)
+        blob(p.accent2.copy(alpha = 0.40f * k), w * 0.1f, h * 0.48f, w * 0.7f)
+        if (p.id != "glow") blob(p.accent.copy(alpha = 0.35f), w * 0.8f, h * 0.85f, w * 0.6f)
     }
 }
 
