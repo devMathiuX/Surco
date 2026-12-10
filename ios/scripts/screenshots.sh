@@ -79,3 +79,33 @@ WAIT=8 shot 07d-brillo-biblioteca SIMCTL_CHILD_SURCO_SCREEN=library SIMCTL_CHILD
 WAIT=8 shot 07e-brillo-inicio SIMCTL_CHILD_SURCO_SCREEN=home SIMCTL_CHILD_SURCO_THEME=glow
 WAIT=20 shot 08-minimal SIMCTL_CHILD_SURCO_SCREEN=player SIMCTL_CHILD_SURCO_QUERY="spinetta" SIMCTL_CHILD_SURCO_THEME=minimal
 WAIT=6 shot 09-brutal-en SIMCTL_CHILD_SURCO_SCREEN=library SIMCTL_CHILD_SURCO_THEME=brutal SIMCTL_CHILD_SURCO_LANG=en
+
+# Prueba de audio: YouTube no le da audio al CI, así que la app sirve un m4a
+# fragmentado igual a los de YouTube (pedazos de 10 s, 128 kb/s, 200 s) por
+# el mismo camino (AVAssetResourceLoader en pedazos). Suena 100 s y deja
+# capturas y el registro (audio-log*.txt) para ver que pasa del minuto.
+command -v ffmpeg >/dev/null || brew install ffmpeg
+FAKE=$OUT/../fake-audio.m4a
+ffmpeg -loglevel error -y -f lavfi -i "sine=frequency=440:duration=200" -ac 2 -ar 44100 \
+  -c:a aac -b:a 128k -movflags +dash+global_sidx -frag_duration 10000000 -f mp4 "$FAKE"
+DOCS=$(xcrun simctl get_app_container "$DEVICE" "$BUNDLE" data)/Documents
+mkdir -p "$DOCS"
+cp "$FAKE" "$DOCS/fake-audio.m4a"
+audio_test() {
+  name=$1
+  shift
+  xcrun simctl terminate "$DEVICE" "$BUNDLE" 2>/dev/null || true
+  rm -f "$DOCS/audio-log.txt"
+  env SIMCTL_CHILD_SURCO_LANG=es SIMCTL_CHILD_SURCO_SCREEN=player SIMCTL_CHILD_SURCO_QUERY="cerati" \
+    SIMCTL_CHILD_SURCO_FAKE_AUDIO=fake-audio.m4a "$@" \
+    xcrun simctl launch "$DEVICE" "$BUNDLE"
+  for i in 1 2 3 4 5 6 7 8 9 10; do
+    sleep 10
+    xcrun simctl io "$DEVICE" screenshot "$OUT/$name-$((i * 10))s.png"
+  done
+  cp "$DOCS/audio-log.txt" "$OUT/$name-log.txt" || echo "sin registro de audio"
+  echo "Prueba de audio: $OUT/$name-*"
+}
+audio_test 10-audio
+audio_test 10b-audio-transicion SIMCTL_CHILD_SURCO_CROSSFADE=6
+audio_test 10c-audio-lento SIMCTL_CHILD_SURCO_FAKE_SPEED=150

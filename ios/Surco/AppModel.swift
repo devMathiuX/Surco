@@ -63,6 +63,8 @@ final class AppModel {
         }
         if let theme = env["SURCO_THEME"] { try? core?.setSetting(key: "theme", value: theme) }
         loadSettings()
+        // Prueba de audio del CI con transición.
+        if let c = env["SURCO_CROSSFADE"].flatMap(Double.init) { player?.crossfade = c }
         reload()
         accountEmail = core?.accountEmail()
         youtubeConnected = core?.youtubeSignedIn() ?? false

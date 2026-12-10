@@ -116,6 +116,15 @@ final class Player {
     /// Cuánto más fuerte que la referencia suena la canción actual.
     @ObservationIgnored private var loudnessDb: Float?
     @ObservationIgnored private var volumeObserver: Any?
+    /// Vigila que la canción avance: si se traba (la red cortó un pedazo,
+    /// AVPlayer quedó esperando o falló a mitad), la vuelve a cargar desde
+    /// el mismo segundo.
+    @ObservationIgnored private var watchdog: Timer?
+    @ObservationIgnored private var stuckSince: Date?
+    @ObservationIgnored private var lastTime: Double = -1
+    /// Recargas de la canción actual por trabarse (se cortan a las 3).
+    @ObservationIgnored private var recoveries = 0
+    @ObservationIgnored private var recovering = false
     @ObservationIgnored private var sessionObservers: [NSObjectProtocol] = []
     /// Una llamada o Siri cortó la música mientras sonaba.
     @ObservationIgnored private var resumeAfterInterruption = false
@@ -137,6 +146,9 @@ final class Player {
         observeSession()
         restoreQueue()
         Task { await core.warmUp() }
+        watchdog = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.checkStuck() }
+        }
     }
 
     /// La barra (cada 0,5 s) y el volumen (cada 0,1 s) siguen al `player` actual.
@@ -315,6 +327,10 @@ final class Player {
 
     private func load(_ i: Int, at start: Double = 0) {
         guard queue.indices.contains(i) else { return }
+        if !recovering { recoveries = 0 }
+        AudioLog.write("cargar \(i) desde \(start) recargas=\(recoveries)")
+        recovering = false
+        stuckSince = nil
         index = i
         loading = true
         error = nil
@@ -364,6 +380,7 @@ final class Player {
             let failed = observed.status == .failed
             let text = AudioLoader.lastError ?? observed.error.map { message($0) }
             let ready = observed.status == .readyToPlay
+            AudioLog.write("item \(video) estado=\(observed.status.rawValue) error=\(text ?? "-")")
             Task { @MainActor in
                 guard let self else { return }
                 if failed { self.error = text ?? tr("error_play") }
@@ -380,6 +397,8 @@ final class Player {
         ) { [weak self] _ in
             MainActor.assumeIsolated {
                 guard let self else { return }
+                AudioLog.write(String(format: "terminó en %.1f (duración %.1f)",
+                                      self.player.currentTime().seconds, self.knownDuration))
                 if self.sleepEnd {
                     // Temporizador "al terminar esta canción": queda lista la
                     // siguiente, en pausa.
@@ -392,6 +411,10 @@ final class Player {
                         self.pauseOnStart = true
                         self.next()
                     }
+                } else if self.endedEarly() {
+                    // AVPlayer dio la canción por terminada mucho antes de
+                    // su final (se cortó la descarga): sigue desde ahí.
+                    self.recover()
                 } else if self.repeatMode == .one {
                     self.seek(to: 0); self.player.play()
                 } else {
@@ -414,13 +437,17 @@ final class Player {
         Task { await attachEq(to: playerItem) }
         // La duración de YouTube corta la canción donde termina el audio.
         Task { [weak self] in
-            guard let self, let stream = try? await self.core.stream(videoId: video, refresh: false),
-                  self.player.currentItem === playerItem else { return }
-            self.loudnessDb = stream.loudnessDb
-            guard let secs = stream.durationSecs, secs > 0 else { return }
+            guard let self else { return }
+            let stream = try? await self.core.stream(videoId: video, refresh: false)
+            // Prueba del CI: el audio de prueba dura 200 s.
+            let duration = stream?.durationSecs ?? (AudioLoader.fake != nil ? 199 : nil)
+            guard self.player.currentItem === playerItem else { return }
+            self.loudnessDb = stream?.loudnessDb
+            guard let secs = duration, secs > 0 else { return }
             let real = Double(secs) + 1
             self.knownDuration = real
             self.duration = real
+            AudioLog.write("duración de YouTube \(real) s")
             playerItem.forwardPlaybackEndTime = CMTime(seconds: real, preferredTimescale: 600)
             self.updateNowPlaying()
         }
@@ -489,6 +516,70 @@ final class Player {
             guard !Task.isCancelled, let video else { return }
             await AudioPrefetch.shared.prefetch(video, core: self.core)
         }
+    }
+
+    // MARK: Canción trabada
+
+    /// Cada 2 s: si debería estar sonando y no avanza hace 8 s (o falló a
+    /// mitad de canción), la recarga desde donde iba.
+    private func checkStuck() {
+        if playing || loading, let item = player.currentItem {
+            let ranges = item.loadedTimeRanges.map {
+                let r = $0.timeRangeValue
+                return String(format: "%.1f-%.1f", r.start.seconds, (r.start + r.duration).seconds)
+            }
+            AudioLog.write(String(format: "t=%.1f ", player.currentTime().seconds)
+                + "estado=\(player.timeControlStatus.rawValue) "
+                + "espera=\(player.reasonForWaitingToPlay?.rawValue ?? "-") item=\(item.status.rawValue) "
+                + "cargado=\(ranges) duracion=\(item.duration.seconds) error=\(item.error.map { "\($0)" } ?? "-")")
+        }
+        guard playing, !loading, outgoing == nil, index != nil, let item = player.currentItem else {
+            stuckSince = nil
+            lastTime = -1
+            return
+        }
+        let now = player.currentTime().seconds
+        let moving = now.isFinite && now != lastTime && player.timeControlStatus == .playing
+        lastTime = now
+        if moving {
+            stuckSince = nil
+            return
+        }
+        // Falló al arrancar: eso ya lo muestra el error de siempre.
+        if item.status == .failed, position < 1 { return }
+        if item.status == .failed {
+            recover()
+            return
+        }
+        let since = stuckSince ?? Date()
+        stuckSince = since
+        if Date().timeIntervalSince(since) >= 8 { recover() }
+    }
+
+    /// Terminó, pero faltaba bastante según la duración de YouTube.
+    private func endedEarly() -> Bool {
+        let t = player.currentTime().seconds
+        return knownDuration > 0 && t.isFinite && t < knownDuration - 5
+    }
+
+    /// Vuelve a cargar la canción actual desde el segundo en que iba (con
+    /// una URL nueva si hace falta). A la tercera vez seguida se rinde.
+    private func recover() {
+        guard let index else { return }
+        stuckSince = nil
+        guard recoveries < 3 else {
+            player.pause()
+            playing = false
+            error = AudioLoader.lastError ?? tr("error_play")
+            updateNowPlaying()
+            return
+        }
+        recoveries += 1
+        recovering = true
+        AudioLog.write("recargar (vez \(recoveries))")
+        let t = player.currentTime().seconds
+        let at = t.isFinite && t > 0 ? t : position
+        load(index, at: max(0, at - 1))
     }
 
     // MARK: Temporizador para dormir
@@ -603,6 +694,7 @@ final class Player {
     /// El de reserva pasa a ser `player` con la siguiente; el otro termina
     /// su canción bajando el volumen.
     private func startFade(to i: Int, video: String, item: AVPlayerItem, length: Double) {
+        AudioLog.write("transición a \(i) (\(video)) de \(length) s")
         outgoingGain = normalize ? normalizeGain(loudnessDb: loudnessDb) : 1
         detachObservers()
         let old = player
