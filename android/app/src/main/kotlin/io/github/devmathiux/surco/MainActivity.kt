@@ -3,6 +3,7 @@ package io.github.devmathiux.surco
 import android.Manifest
 import android.content.Context
 import android.content.Intent
+import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
@@ -39,6 +40,7 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         askNotifications()
         val shared = sharedLink(intent)
+        demo(intent)
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
                 if (!vm.back()) {
@@ -98,6 +100,33 @@ class MainActivity : ComponentActivity() {
         if (intent?.action != Intent.ACTION_SEND) return null
         val text = intent.getStringExtra(Intent.EXTRA_TEXT) ?: return null
         return Regex("https?://\\S+").find(text)?.value ?: text
+    }
+
+    /**
+     * Solo en el APK de prueba (debug): extras para sacar capturas en el
+     * emulador de CI sin tocar la pantalla (como las variables SURCO_* del
+     * iPhone). `surco_theme`, `surco_import` (link) y `surco_screen`
+     * (library | playlist = abre la primera playlist importada).
+     */
+    private fun demo(intent: Intent?) {
+        if (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE == 0) return
+        val extras = intent?.extras ?: return
+        extras.getString("surco_theme")?.let { vm.setTheme(it) }
+        extras.getString("surco_import")?.let { vm.import(it) }
+        when (extras.getString("surco_screen")) {
+            "library" -> vm.show(io.github.devmathiux.surco.ui.Screen.Library)
+            "playlist" -> lifecycleScope.launch {
+                repeat(60) {
+                    val first = vm.playlists.firstOrNull { it.id != SurcoViewModel.FAV_ID }
+                    if (first != null && !vm.importing) {
+                        vm.show(io.github.devmathiux.surco.ui.Screen.Playlist(first.id,
+                            io.github.devmathiux.surco.ui.Screen.Library))
+                        return@launch
+                    }
+                    kotlinx.coroutines.delay(1000)
+                }
+            }
+        }
     }
 
     /** Android 13+ pide permiso para la notificación del reproductor. */

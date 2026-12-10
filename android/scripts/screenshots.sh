@@ -1,0 +1,39 @@
+#!/bin/sh
+# Abre el APK de prueba en el emulador y guarda capturas de los temas.
+#   android/scripts/screenshots.sh <app-x86_64-debug.apk> <carpeta de salida>
+# Los extras surco_* solo los lee el APK debug (MainActivity.demo).
+set -eu
+
+APK=$1
+OUT=$2
+PKG=io.github.devmathiux.surco.debug
+mkdir -p "$OUT"
+
+adb install -r -g "$APK"
+# Barra de estado limpia (9:41, batería llena) como en el iPhone.
+adb shell settings put global sysui_demo_allowed 1
+adb shell am broadcast -a com.android.systemui.demo -e command enter >/dev/null
+adb shell am broadcast -a com.android.systemui.demo -e command clock -e hhmm 0941 >/dev/null
+adb shell am broadcast -a com.android.systemui.demo -e command battery -e level 100 -e plugged false >/dev/null
+adb shell am broadcast -a com.android.systemui.demo -e command notifications -e visible false >/dev/null
+
+shot() {
+  name=$1
+  wait=$2
+  shift 2
+  adb shell am force-stop "$PKG"
+  adb shell am start -W -n "$PKG/io.github.devmathiux.surco.MainActivity" "$@" >/dev/null
+  sleep "$wait"
+  adb exec-out screencap -p > "$OUT/$name.png"
+  echo "Captura: $OUT/$name.png"
+}
+
+LINK=https://open.spotify.com/playlist/37i9dQZF1DXcBWIGoYBM5M
+# Primero se importa la playlist (con el tema oscuro), después cada tema.
+shot 00-importar 40 --es surco_screen playlist --es surco_import "$LINK" --es surco_theme dark
+for t in glass glow; do
+  shot "$t-inicio" 8 --es surco_theme "$t"
+  shot "$t-biblioteca" 8 --es surco_theme "$t" --es surco_screen library
+  shot "$t-playlist" 12 --es surco_theme "$t" --es surco_screen playlist
+done
+shot dark-inicio 8 --es surco_theme dark
