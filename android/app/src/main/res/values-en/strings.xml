@@ -3,9 +3,36 @@
     <string name="nav_home">Home</string>
     <string name="nav_search">Search</string>
     <string name="nav_library">Library</string>
-    <string name="greeting_morning">Good morning</string>
-    <string name="greeting_afternoon">Good afternoon</string>
-    <string name="greeting_night">Good evening</string>
+    <string-array name="greetings_morning">
+        <item>Good morning, listener</item>
+        <item>Morning, music lover</item>
+        <item>Up you get, first song\'s on</item>
+        <item>Side A: here we go</item>
+        <item>Coffee and songs</item>
+        <item>First spin of the day</item>
+    </string-array>
+    <string-array name="greetings_afternoon">
+        <item>Flip the record</item>
+        <item>Good afternoon, listener</item>
+        <item>The afternoon wants another song</item>
+        <item>One more and we keep going</item>
+        <item>After-lunch tunes</item>
+        <item>Mid-record, the best part</item>
+    </string-array>
+    <string-array name="greetings_night">
+        <item>Good evening, listener</item>
+        <item>Side B, the best one</item>
+        <item>Dim the lights, turn it up</item>
+        <item>The night has its playlist</item>
+        <item>One last spin before bed</item>
+    </string-array>
+    <string-array name="greetings_late">
+        <item>Songs for insomniacs</item>
+        <item>Still up? I\'ll keep you company</item>
+        <item>The groove never sleeps</item>
+        <item>Late-night radio</item>
+        <item>For those still awake</item>
+    </string-array>
     <string name="home_recent_playlists">Recently played</string>
     <string name="home_recent_songs">Recent songs</string>
     <string name="home_top">Your most played</string>

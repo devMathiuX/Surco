@@ -241,6 +241,14 @@ func tr(_ key: String) -> String {
     return table[key] ?? stringsEs[key] ?? key
 }
 
+/// Lista de textos (un string-array de Android): "nombre.0", "nombre.1"...
+func trList(_ key: String) -> [String] {
+    let table = Lang.current == "en" ? stringsEn : stringsEs
+    var out: [String] = []
+    while let v = table["\(key).\(out.count)"] ?? stringsEs["\(key).\(out.count)"] { out.append(v) }
+    return out
+}
+
 func trf(_ key: String, _ args: CVarArg...) -> String {
     String(format: tr(key), arguments: args)
 }

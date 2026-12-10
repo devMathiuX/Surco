@@ -55,6 +55,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
@@ -109,18 +110,45 @@ fun Header(
             IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.back), tint = P.text) }
         }
         Column(Modifier.weight(1f)) {
-            Text(
-                title,
-                fontSize = if (big) 28.sp else 22.sp,
-                fontWeight = FontWeight.Bold,
-                color = P.text,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+            if (big) {
+                FittingTitle(title)
+            } else {
+                Text(
+                    title,
+                    fontSize = 22.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = P.text,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
             subtitle?.let { Text(it, color = P.textSecondary, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis) }
         }
         actions()
     }
+}
+
+/**
+ * Título grande (el saludo del inicio): hasta dos renglones y, si igual no
+ * entra, achica la letra de a poco (28 sp a 20 sp) en vez de cortarlo.
+ */
+@Composable
+private fun FittingTitle(title: String) {
+    var size by remember(title) { mutableStateOf(28f) }
+    var ready by remember(title) { mutableStateOf(false) }
+    Text(
+        title,
+        fontSize = size.sp,
+        lineHeight = (size + 4).sp,
+        fontWeight = FontWeight.Bold,
+        color = P.text,
+        maxLines = 2,
+        overflow = TextOverflow.Ellipsis,
+        modifier = Modifier.drawWithContent { if (ready) drawContent() },
+        onTextLayout = {
+            if (it.hasVisualOverflow && size > 20f) size -= 2f else ready = true
+        },
+    )
 }
 
 @Composable
