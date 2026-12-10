@@ -108,3 +108,4 @@ audio_test() {
 }
 audio_test 10-audio
 audio_test 10b-audio-transicion SIMCTL_CHILD_SURCO_CROSSFADE=6
+audio_test 10c-audio-lento SIMCTL_CHILD_SURCO_FAKE_SPEED=150

@@ -37,7 +37,10 @@ final class AudioLoader: NSObject, AVAssetResourceLoaderDelegate {
     /// Un pedazo del audio: del núcleo (YouTube) o del archivo de prueba.
     static func read(_ core: Core, video: String, start: UInt64, length: UInt64) async throws -> AudioChunk {
         if let fake {
-            try await Task.sleep(for: .milliseconds(200))
+            // Como la red de un teléfono: 200 ms de espera y `SURCO_FAKE_SPEED`
+            // KB/s (700 si no se dice).
+            let speed = ProcessInfo.processInfo.environment["SURCO_FAKE_SPEED"].flatMap(Double.init) ?? 700
+            try await Task.sleep(for: .seconds(0.2 + Double(length) / 1024 / speed))
             let total = UInt64(fake.count)
             let from = Int(min(start, total)), to = Int(min(start + length, total))
             return AudioChunk(data: fake.subdata(in: from..<to), total: total, mime: "audio/mp4")
