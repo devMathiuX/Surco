@@ -7,7 +7,6 @@
         <item>Buenos días, oyente</item>
         <item>Buen día, melómano</item>
         <item>Arriba, que suena la primera</item>
-        <item>Lado A: arrancamos</item>
         <item>Café y canciones</item>
         <item>Primera pasada del día</item>
     </string-array>
@@ -21,7 +20,6 @@
     </string-array>
     <string-array name="greetings_night">
         <item>Buenas noches, oyente</item>
-        <item>Lado B, el mejor</item>
         <item>Bajá las luces, subí el volumen</item>
         <item>La noche tiene su playlist</item>
         <item>Última vuelta antes de dormir</item>

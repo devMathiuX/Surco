@@ -37,7 +37,6 @@ const MORNING_ES: &[&str] = &[
     "Buenos días, oyente",
     "Buen día, melómano",
     "Arriba, que suena la primera",
-    "Lado A: arrancamos",
     "Café y canciones",
     "Primera pasada del día",
 ];
@@ -45,7 +44,6 @@ const MORNING_EN: &[&str] = &[
     "Good morning, listener",
     "Morning, music lover",
     "Up you get, first song's on",
-    "Side A: here we go",
     "Coffee and songs",
     "First spin of the day",
 ];
@@ -67,14 +65,12 @@ const AFTERNOON_EN: &[&str] = &[
 ];
 const NIGHT_ES: &[&str] = &[
     "Buenas noches, oyente",
-    "Lado B, el mejor",
     "Bajá las luces, subí el volumen",
     "La noche tiene su playlist",
     "Última vuelta antes de dormir",
 ];
 const NIGHT_EN: &[&str] = &[
     "Good evening, listener",
-    "Side B, the best one",
     "Dim the lights, turn it up",
     "The night has its playlist",
     "One last spin before bed",
@@ -135,7 +131,7 @@ mod tests {
         assert_eq!(for_hour(7, 0), "Buenos días, oyente");
         assert_eq!(for_hour(11, 2), "Arriba, que suena la primera");
         assert_eq!(for_hour(12, 0), "Dale vuelta al disco");
-        assert_eq!(for_hour(19, 1), "Lado B, el mejor");
+        assert_eq!(for_hour(19, 1), "Bajá las luces, subí el volumen");
         assert_eq!(for_hour(3, 0), "Canciones para insomnes");
         assert_eq!(for_hour(5, 6), "¿Todavía despierto? Te acompaño");
         crate::i18n::set(crate::i18n::Lang::En);
