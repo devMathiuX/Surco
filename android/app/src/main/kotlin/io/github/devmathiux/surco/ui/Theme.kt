@@ -12,6 +12,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.kyant.backdrop.backdrops.LayerBackdrop
 
 /**
  * Los temas de la PC (crates/app/src/theme.rs), con los mismos IDs: el
@@ -48,9 +49,26 @@ val Palette.glow: Boolean
 val Palette.accent2: Color
     get() = if (plain) accent else lerp(accent, Color(0xFF5EEAD4), 0.65f)
 
-/** Fondo de tarjetas: un poco más claro que el panel. */
+/** Vidrio y Brillo: tarjetas de vidrio sobre el fondo (ver `Modifier.glass`). */
+val Palette.glassy: Boolean
+    get() = id == "glass" || id == "glow"
+
+/**
+ * Fondo de tarjetas: un poco más claro que el panel. En Vidrio y Brillo es
+ * un velo apenas claro sobre el vidrio, para que pase la luz del fondo.
+ */
 val Palette.card: Color
-    get() = if (dark) lerp(background, Color.White, 0.045f) else lerp(background, Color.Black, 0.03f)
+    get() = when {
+        glassy -> Color.White.copy(alpha = 0.04f)
+        dark -> lerp(background, Color.White, 0.045f)
+        else -> lerp(background, Color.Black, 0.03f)
+    }
+
+/**
+ * El fondo de la app grabado como capa, para que las tarjetas de vidrio lo
+ * desenfoquen y lo refracten. `null` fuera de Vidrio y Brillo.
+ */
+val LocalGlass = staticCompositionLocalOf<LayerBackdrop?> { null }
 
 private fun rgba(r: Float, g: Float, b: Float, a: Float) = Color(r, g, b, a)
 

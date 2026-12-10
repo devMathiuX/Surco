@@ -53,7 +53,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.isSpecified
+import com.kyant.backdrop.drawBackdrop
+import com.kyant.backdrop.effects.blur
+import com.kyant.backdrop.effects.lens
+import com.kyant.backdrop.effects.vibrancy
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.draw.shadow
@@ -83,10 +89,44 @@ import kotlin.math.roundToInt
 
 /** Tarjeta: fondo un poco más claro, borde fino y esquinas del tema. */
 fun Modifier.card(p: Palette, shape: Shape = RoundedCornerShape(p.corner)): Modifier =
-    this
-        .clip(shape)
-        .background(p.card, shape)
-        .border(if (p.id == "brutal") 2.dp else 1.dp, p.border, shape)
+    if (p.glassy) {
+        glass(p, shape)
+    } else {
+        this
+            .clip(shape)
+            .background(p.card, shape)
+            .border(if (p.id == "brutal") 2.dp else 1.dp, p.border, shape)
+    }
+
+/**
+ * Vidrio tipo Liquid Glass (Vidrio y Brillo), con la librería Backdrop: el
+ * fondo se ve a través apenas desenfocado, con más color (vibrancy) y
+ * refractado en los bordes como una lente, más un brillo en el contorno.
+ * La refracción necesita Android 13; el desenfoque, Android 12. Antes de
+ * eso queda solo el velo y el brillo del borde.
+ */
+fun Modifier.glass(p: Palette, shape: Shape, tint: Color = Color.Unspecified): Modifier = composed {
+    val backdrop = LocalGlass.current
+    if (backdrop == null) {
+        Modifier.clip(shape).background(p.card, shape).border(1.dp, p.border, shape)
+    } else {
+        Modifier
+            .drawBackdrop(
+                backdrop = backdrop,
+                shape = { shape },
+                effects = {
+                    vibrancy()
+                    blur(3.dp.toPx())
+                    lens(14.dp.toPx(), 28.dp.toPx())
+                },
+                onDrawSurface = {
+                    drawRect(p.card)
+                    if (tint.isSpecified) drawRect(tint.copy(alpha = 0.6f))
+                },
+            )
+            .clip(shape)
+    }
+}
 
 /** Brillo del acento alrededor de un elemento (solo en temas oscuros). */
 fun Modifier.glow(p: Palette, shape: Shape, radius: Dp = 18.dp, color: Color = p.accent): Modifier =
