@@ -571,7 +571,7 @@ private fun tintLogo(bmp: android.graphics.Bitmap, accent: Color, flat: Boolean)
     val h = bmp.height
     val px = IntArray(w * h)
     bmp.getPixels(px, 0, w, 0, 0, w, h)
-    val fill = floatArrayOf(19f, 23f, 28f)
+    val fill = floatArrayOf(13f, 17f, 26f)
     val a = floatArrayOf(accent.red * 255f, accent.green * 255f, accent.blue * 255f)
     val light = FloatArray(3) { a[it] + (255f - a[it]) * 0.35f }
     for (i in px.indices) {
@@ -579,12 +579,17 @@ private fun tintLogo(bmp: android.graphics.Bitmap, accent: Color, flat: Boolean)
         val alpha = c ushr 24
         if (alpha == 0) continue
         // getPixels da colores sin premultiplicar.
+        val r = (c shr 16) and 0xFF
         val g = (c shr 8) and 0xFF
         val b = c and 0xFF
-        val t = ((b - 28f) / 188f).coerceIn(0f, 1f)
+        // Cuánto de línea tiene el píxel (las líneas tienen azul >= 221).
+        val t = ((b - 26f) / 195f).coerceIn(0f, 1f)
         if (t < 0.02f) continue
+        val lineR = fill[0] + (r - fill[0]) / t
         val lineG = fill[1] + (g - fill[1]) / t
-        val u = if (flat) 0f else ((lineG - 104f) / 64f).coerceIn(0f, 1f)
+        // El borde (casi sin rojo) es el acento puro; las líneas del disco y
+        // el brazo van del acento (verde 107) al acento aclarado (verde 178).
+        val u = if (flat || lineR < 20f) 0f else ((lineG - 107f) / 71f).coerceIn(0f, 1f)
         var out = alpha shl 24
         for (k in 0 until 3) {
             val shade = a[k] + (light[k] - a[k]) * u

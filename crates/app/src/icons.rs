@@ -598,18 +598,18 @@ struct Logo {
 
 /// Borde de la forma (línea central del trazo), en coordenadas de 1024.
 const LOGO_SHAPE: [(f32, f32); 12] = [
-    (876.0, 107.0),
-    (548.0, 214.0),
-    (490.0, 196.0),
-    (432.0, 183.0),
-    (340.0, 170.0),
-    (247.0, 172.0),
-    (157.0, 190.0),
-    (186.0, 319.0),
-    (128.0, 891.0),
-    (516.0, 895.0),
-    (879.0, 749.0),
-    (819.0, 573.0),
+    (883.0, 98.0),
+    (546.0, 215.0),
+    (490.0, 198.5),
+    (432.0, 184.0),
+    (340.0, 171.5),
+    (247.0, 172.5),
+    (151.0, 186.0),
+    (185.5, 325.0),
+    (123.0, 893.5),
+    (518.0, 893.5),
+    (888.0, 753.0),
+    (818.0, 573.0),
 ];
 
 impl<Message> canvas::Program<Message> for Logo {
@@ -666,7 +666,7 @@ impl<Message> canvas::Program<Message> for Logo {
             line_join: stroke::LineJoin::Round,
             ..Stroke::default()
         };
-        let fill = Color::from_rgb8(0x13, 0x17, 0x1C);
+        let fill = Color::from_rgb8(0x0D, 0x11, 0x1A);
         let shape = Path::new(|b| {
             let (x, y) = LOGO_SHAPE[0];
             b.move_to(p(x, y));
@@ -679,37 +679,32 @@ impl<Message> canvas::Program<Message> for Logo {
 
         // Etiqueta y eje.
         frame.stroke(
-            &Path::circle(c, 144.0 * k),
-            line(gradient(400.0, 400.0, 624.0, 624.0), 13.0, 1.0),
+            &Path::circle(c, 147.5 * k),
+            line(gradient(400.0, 380.0, 624.0, 660.0), 29.0, 1.4),
         );
         frame.stroke(
-            &Path::circle(c, 32.0 * k),
-            line(canvas::Style::Solid(mix(0.3)), 10.0, 0.8),
+            &Path::circle(c, 36.0 * k),
+            line(gradient(480.0, 470.0, 545.0, 555.0), 29.0, 1.2),
         );
-        // Brazo y cápsula.
+        // Brazo y cápsula (un rectángulo girado, con las puntas redondas).
         let arm = Path::new(|b| {
-            b.move_to(p(798.0, 132.0));
-            b.line_to(p(758.0, 290.0));
-            b.quadratic_curve_to(p(750.0, 330.0), p(700.0, 378.0));
+            b.move_to(p(797.0, 135.0));
+            b.line_to(p(750.0, 296.0));
+            b.quadratic_curve_to(p(741.0, 328.0), p(718.0, 349.0));
+            b.line_to(p(680.0, 385.0));
         });
-        frame.stroke(&arm, line(gradient(800.0, 130.0, 700.0, 380.0), 16.0, 1.1));
+        frame.stroke(&arm, line(gradient(800.0, 140.0, 700.0, 370.0), 34.0, 1.5));
         let head = Path::new(|b| {
-            b.move_to(p(615.0, 384.0));
-            b.line_to(p(674.0, 328.0));
-            b.line_to(p(706.0, 361.0));
-            b.line_to(p(647.0, 417.0));
+            b.move_to(p(663.0, 354.5));
+            b.line_to(p(703.0, 398.5));
+            b.line_to(p(628.0, 466.5));
+            b.line_to(p(588.0, 422.5));
             b.close();
         });
         frame.fill(&head, fill);
-        frame.stroke(
-            &head,
-            Stroke {
-                line_join: stroke::LineJoin::Miter,
-                ..line(canvas::Style::Solid(mix(0.85)), 10.0, 0.8)
-            },
-        );
+        frame.stroke(&head, line(canvas::Style::Solid(mix(0.65)), 29.0, 1.2));
         // El borde va arriba, como en el original.
-        frame.stroke(&shape, line(canvas::Style::Solid(a), 21.0, 1.2));
+        frame.stroke(&shape, line(canvas::Style::Solid(a), 32.0, 1.7));
         vec![frame.into_geometry()]
     }
 }

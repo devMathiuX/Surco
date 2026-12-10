@@ -334,7 +334,7 @@ func tintedLogo(accent: Color, flat: Bool) -> UIImage {
     guard let ctx = CGContext(data: &px, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4,
                               space: space, bitmapInfo: info) else { return UIImage() }
     ctx.draw(cg, in: CGRect(x: 0, y: 0, width: w, height: h))
-    let fill: [Double] = [19, 23, 28]
+    let fill: [Double] = [13, 17, 26]
     let (ar, ag, ab, _) = accent.rgba
     let a = [ar * 255, ag * 255, ab * 255]
     let light = a.map { $0 + (255 - $0) * 0.35 }
@@ -342,12 +342,17 @@ func tintedLogo(accent: Color, flat: Bool) -> UIImage {
         let alpha = Double(px[i + 3])
         if alpha == 0 { continue }
         // El contexto guarda premultiplicado: se divide para comparar.
+        let r = Double(px[i]) * 255 / alpha
         let g = Double(px[i + 1]) * 255 / alpha
         let b = Double(px[i + 2]) * 255 / alpha
-        let t = min(max((b - 28) / 188, 0), 1)
+        // Cuánto de línea tiene el píxel (las líneas tienen azul >= 221).
+        let t = min(max((b - 26) / 195, 0), 1)
         if t < 0.02 { continue }
+        let lineR = fill[0] + (r - fill[0]) / t
         let lineG = fill[1] + (g - fill[1]) / t
-        let u = flat ? 0 : min(max((lineG - 104) / 64, 0), 1)
+        // El borde (casi sin rojo) es el acento puro; las líneas del disco y
+        // el brazo van del acento (verde 107) al acento aclarado (verde 178).
+        let u = flat || lineR < 20 ? 0 : min(max((lineG - 107) / 71, 0), 1)
         for k in 0..<3 {
             let shade = a[k] + (light[k] - a[k]) * u
             let v = min(max(fill[k] + t * (shade - fill[k]), 0), 255)
