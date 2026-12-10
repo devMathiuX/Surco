@@ -26,6 +26,10 @@ def load(lang_dir: str) -> dict:
         name = el.get("name")
         if el.tag == "string":
             out[name] = swift_format("".join(el.itertext()))
+        elif el.tag == "string-array":
+            # "nombre.0", "nombre.1"... (en Swift: trList("nombre")).
+            for i, item in enumerate(el):
+                out[f"{name}.{i}"] = swift_format("".join(item.itertext()))
         elif el.tag == "plurals":
             for item in el:
                 out[f"{name}.{item.get('quantity')}"] = swift_format("".join(item.itertext()))

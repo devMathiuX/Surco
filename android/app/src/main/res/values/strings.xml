@@ -3,9 +3,36 @@
     <string name="nav_home">Inicio</string>
     <string name="nav_search">Buscar</string>
     <string name="nav_library">Biblioteca</string>
-    <string name="greeting_morning">Buen día</string>
-    <string name="greeting_afternoon">Buenas tardes</string>
-    <string name="greeting_night">Buenas noches</string>
+    <string-array name="greetings_morning">
+        <item>Buenos días, oyente</item>
+        <item>Buen día, melómano</item>
+        <item>Arriba, que suena la primera</item>
+        <item>Lado A: arrancamos</item>
+        <item>Café y canciones</item>
+        <item>Primera pasada del día</item>
+    </string-array>
+    <string-array name="greetings_afternoon">
+        <item>Dale vuelta al disco</item>
+        <item>Buenas tardes, oyente</item>
+        <item>La tarde pide otro tema</item>
+        <item>Una más y seguimos</item>
+        <item>Sobremesa con música</item>
+        <item>Mitad del disco, lo mejor</item>
+    </string-array>
+    <string-array name="greetings_night">
+        <item>Buenas noches, oyente</item>
+        <item>Lado B, el mejor</item>
+        <item>Bajá las luces, subí el volumen</item>
+        <item>La noche tiene su playlist</item>
+        <item>Última vuelta antes de dormir</item>
+    </string-array>
+    <string-array name="greetings_late">
+        <item>Canciones para insomnes</item>
+        <item>¿Todavía despierto? Te acompaño</item>
+        <item>El surco no duerme</item>
+        <item>Radio de madrugada</item>
+        <item>Para los que siguen en vela</item>
+    </string-array>
     <string name="home_recent_playlists">Escuchadas hace poco</string>
     <string name="home_recent_songs">Canciones recientes</string>
     <string name="home_top">Tus más escuchadas</string>

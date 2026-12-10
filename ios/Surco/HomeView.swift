@@ -1,5 +1,9 @@
 import SwiftUI
 
+/// Número sorteado al abrir la app: la frase del saludo queda fija mientras
+/// está abierta.
+private let greetingPick = Int.random(in: 0..<1000)
+
 /// Inicio: saludo, buscador, lo reciente, mixes, playlists y lo más escuchado.
 struct HomeView: View {
     @Environment(AppModel.self) private var model
@@ -32,9 +36,12 @@ struct HomeView: View {
 
     private var header: some View {
         HStack {
+            // Hasta dos renglones y, si igual no entra, letra más chica.
             Text(greeting())
                 .font(.largeTitle.bold())
                 .foregroundStyle(p.text)
+                .lineLimit(2)
+                .minimumScaleFactor(0.7)
             Spacer()
             Button { settings = true } label: {
                 Image(systemName: "gearshape.fill")
@@ -158,12 +165,25 @@ struct HomeView: View {
         }.prefix(6).map { $0 }
     }
 
+    /// Frase al azar de la franja: mañana 6-12, tarde 12-19, noche 19-24,
+    /// madrugada 0-6. `SURCO_GREETING=<hora>:<n>` la fija (capturas).
     private func greeting() -> String {
-        switch Calendar.current.component(.hour, from: Date()) {
-        case 6...12: return tr("greeting_morning")
-        case 13...19: return tr("greeting_afternoon")
-        default: return tr("greeting_night")
+        var hour = Calendar.current.component(.hour, from: Date())
+        var pick = greetingPick
+        if let v = model.env["SURCO_GREETING"]?.split(separator: ":"), v.count == 2,
+           let h = Int(v[0]), let n = Int(v[1]) {
+            hour = h
+            pick = n
         }
+        let key: String
+        switch hour {
+        case 6...11: key = "greetings_morning"
+        case 12...18: key = "greetings_afternoon"
+        case 19...23: key = "greetings_night"
+        default: key = "greetings_late"
+        }
+        let list = trList(key)
+        return list.isEmpty ? "" : list[pick % list.count]
     }
 }
 

@@ -40,6 +40,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringArrayResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -137,14 +138,22 @@ private fun SearchPill(onClick: () -> Unit) {
     }
 }
 
+/** Número sorteado al abrir la app: la frase queda fija mientras está abierta. */
+private val greetingPick = kotlin.random.Random.nextInt(0, 1000)
+
+/** Frase al azar de la franja: mañana 6-12, tarde 12-19, noche 19-24, madrugada 0-6. */
 @Composable
 private fun greeting(): String {
     val h = LocalTime.now().hour
-    return when (h) {
-        in 6..12 -> stringResource(R.string.greeting_morning)
-        in 13..19 -> stringResource(R.string.greeting_afternoon)
-        else -> stringResource(R.string.greeting_night)
-    }
+    val list = stringArrayResource(
+        when (h) {
+            in 6..11 -> R.array.greetings_morning
+            in 12..18 -> R.array.greetings_afternoon
+            in 19..23 -> R.array.greetings_night
+            else -> R.array.greetings_late
+        },
+    )
+    return list[greetingPick % list.size]
 }
 
 private fun List<PlayedSong>.mediaItems(key: String) = mapIndexed { i, p -> p.song.toMediaItem(null, i, p.youtubeId, list = key) }
