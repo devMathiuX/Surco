@@ -583,6 +583,25 @@ class SurcoViewModel(private val app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /**
+     * Saca `song` de la playlist `id` (desde el reproductor, que no sabe la
+     * posición). Sigue sonando.
+     */
+    fun removeSongFrom(id: String, name: String?, song: Song) {
+        viewModelScope.launch {
+            val d = withContext(Dispatchers.IO) { runCatching { core.removeSongFromPlaylist(id, song) } }
+            d.onSuccess {
+                if (openPlaylist?.id == id) openPlaylist = it
+                notice = str(R.string.removed_from, name ?: it.name)
+            }.onFailure { notice = err(it) }
+            reload()
+        }
+    }
+
+    /** IDs de las playlists que ya tienen la canción ("Ya está" en "Agregar a"). */
+    fun playlistsWith(song: Song): Set<String> =
+        runCatching { core.playlistsWithSong(song).toSet() }.getOrDefault(emptySet())
+
     fun ownPlaylists(): List<PlaylistSummary> = runCatching { core.ownPlaylists() }.getOrDefault(emptyList())
 
     fun toggleFavorite(song: Song) {

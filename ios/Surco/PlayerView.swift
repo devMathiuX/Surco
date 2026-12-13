@@ -104,7 +104,26 @@ struct PlayerView: View {
                     .font(.title2)
                     .foregroundStyle(favorite ? p.accent : p.secondary)
             }
+            // Mismo menú que en las listas: agregar a, cola, radio, cambiar el
+            // video y (si suena desde una playlist propia) sacarla de ahí.
+            Menu {
+                SongMenu(item: item, onRemove: removeAction(item), onChangeVideo: { changingVideo = $0 })
+            } label: {
+                Image(systemName: "ellipsis")
+                    .font(.title2)
+                    .foregroundStyle(p.secondary)
+                    .frame(width: 36, height: 44)
+                    .contentShape(Rectangle())
+            }
+            .accessibilityLabel(tr("more"))
         }
+    }
+
+    /// "Sacar de la playlist", si la que suena sale de una playlist que se puede editar.
+    private func removeAction(_ item: QueueItem) -> (() -> Void)? {
+        guard let id = item.playlistId, let song = item.song,
+              model.ownPlaylists.contains(where: { $0.id == id }) else { return nil }
+        return { model.removeSong(song, from: id) }
     }
 
     private var progress: some View {

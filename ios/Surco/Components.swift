@@ -135,10 +135,14 @@ struct SongMenu: View {
     @Environment(AppModel.self) private var model
     let item: QueueItem
     var onRemove: (() -> Void)?
+    /// Dónde abrir "Cambiar el video" (el reproductor grande es una hoja y
+    /// abre la suya; si no, la de la pantalla principal).
+    var onChangeVideo: ((QueueItem) -> Void)?
 
     var body: some View {
         let song = item.historySong
         let favorite = model.isFavorite(song)
+        let has = model.playlistsWith(song)
         Button {
             model.toggleFavorite(song)
         } label: {
@@ -146,7 +150,16 @@ struct SongMenu: View {
         }
         Menu {
             ForEach(model.ownPlaylists, id: \.id) { playlist in
-                Button(playlist.name) { model.add(song, to: playlist) }
+                if has.contains(playlist.id) {
+                    // Ya la tiene: se muestra, pero no se puede elegir.
+                    Button {} label: {
+                        Text(playlist.name)
+                        Text(tr("already_there"))
+                    }
+                    .disabled(true)
+                } else {
+                    Button(playlist.name) { model.add(song, to: playlist) }
+                }
             }
         } label: {
             Label(tr("add_to"), systemImage: "text.badge.plus")
@@ -173,7 +186,7 @@ struct SongMenu: View {
         }
         if item.song != nil {
             Button {
-                model.changeVideoFor = item
+                if let onChangeVideo { onChangeVideo(item) } else { model.changeVideoFor = item }
             } label: {
                 Label(tr("change_video"), systemImage: "arrow.left.arrow.right")
             }

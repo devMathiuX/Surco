@@ -216,7 +216,7 @@ impl Surco {
         .width(Length::Fill)
         .height(COVER);
 
-        let left = row![cover, info, self.favorite_button()]
+        let left = row![cover, info, self.favorite_button(), self.now_menu_button()]
             .spacing(12)
             .align_y(Alignment::Center)
             .width(Length::Fill);
@@ -234,6 +234,31 @@ impl Surco {
 }
 
 impl Surco {
+    /// Botón "⋯" de la canción que suena: el mismo menú que en las listas
+    /// (agregar a la cola o a una playlist, favoritas y, si suena desde una
+    /// playlist, quitarla de ahí). Se abre hacia arriba.
+    fn now_menu_button(&self) -> Element<'_, Message> {
+        let Some(track) = self.now_track() else {
+            return Space::new().into();
+        };
+        let menu = crate::playlists::SongMenu {
+            track: track.clone(),
+            from: self.now_in_playlist(),
+            above: true,
+        };
+        tooltip(
+            button(container(icons::dots(theme::colors().text)).center(18))
+                .on_press(Message::SongMenu(Some(Box::new(menu))))
+                .padding(6)
+                .style(theme::side_button),
+            container(text(tr!("Más opciones", "More options")).size(theme::SIZE_S))
+                .padding(6)
+                .style(theme::card),
+            tooltip::Position::Top,
+        )
+        .into()
+    }
+
     /// Botones de la derecha antes del volumen: cambiar el video,
     /// temporizador, radio y cola.
     fn right_buttons(&self) -> [Element<'_, Message>; 4] {

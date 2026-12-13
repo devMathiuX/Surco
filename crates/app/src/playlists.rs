@@ -40,6 +40,8 @@ pub struct SongMenu {
     pub track: Track,
     /// Playlist y posición de donde se abrió.
     pub from: Option<(usize, usize)>,
+    /// Se abre hacia arriba del mouse (desde la barra del reproductor).
+    pub above: bool,
 }
 
 /// Opción elegida en el menú de una canción.
@@ -809,10 +811,11 @@ impl Surco {
             .width(SONG_MENU_WIDTH)
             .max_height(MENU_MAX)
             .style(theme::dialog);
-        self.anchored(
+        self.anchored_at(
             card,
             Size::new(SONG_MENU_WIDTH, height),
             Message::SongMenu(None),
+            menu.above,
         )
     }
 

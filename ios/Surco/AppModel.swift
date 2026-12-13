@@ -237,6 +237,24 @@ final class AppModel {
         return added
     }
 
+    /// IDs de las playlists que ya tienen la canción ("Ya está" en "Agregar a").
+    func playlistsWith(_ song: Song) -> Set<String> {
+        Set((try? core?.playlistsWithSong(song: song)) ?? [])
+    }
+
+    /// Saca la canción que suena de la playlist de donde sale (desde el
+    /// reproductor, que no sabe la posición). Sigue sonando.
+    func removeSong(_ song: Song, from id: String) {
+        do {
+            if let d = try core?.removeSongFromPlaylist(id: id, song: song) {
+                notice = trf("removed_from", d.id == "favoritos" ? tr("favorites") : d.name)
+            }
+        } catch {
+            notice = message(error)
+        }
+        reload()
+    }
+
     func remove(at index: Int, from id: String) -> PlaylistDetail? {
         let d = try? core?.removeFromPlaylist(id: id, index: UInt32(index))
         reload()

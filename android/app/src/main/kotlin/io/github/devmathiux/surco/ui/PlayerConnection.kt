@@ -81,6 +81,10 @@ class PlayerConnection {
     var source by mutableStateOf<String?>(null)
         private set
 
+    /** ID de la playlist propia de donde sale lo que suena (para sacarla desde el reproductor). */
+    var sourceId by mutableStateOf<String?>(null)
+        private set
+
     suspend fun connect(context: Context, scope: CoroutineScope) {
         if (controller != null) return
         val token = SessionToken(context, ComponentName(context, PlaybackService::class.java))
@@ -184,10 +188,11 @@ class PlayerConnection {
     }
 
     /** Reemplaza la cola y empieza a sonar desde `start`. */
-    fun play(items: List<MediaItem>, start: Int, shuffle: Boolean = false, from: String? = null) {
+    fun play(items: List<MediaItem>, start: Int, shuffle: Boolean = false, from: String? = null, fromId: String? = null) {
         val c = controller ?: return
         error = null
         source = from
+        sourceId = fromId
         c.shuffleModeEnabled = shuffle
         c.setMediaItems(items, if (shuffle) (items.indices).random() else start, 0L)
         c.prepare()
@@ -205,6 +210,13 @@ class PlayerConnection {
     fun enqueue(item: MediaItem, next: Boolean) {
         val c = controller ?: return
         if (c.mediaItemCount == 0) return play(listOf(item), 0)
+        if (next) c.addMediaItem(c.currentMediaItemIndex + 1, item) else c.addMediaItem(item)
+    }
+
+    /** La que suena, otra vez: después de esta o al final de la cola. */
+    fun enqueueCurrent(next: Boolean) {
+        val c = controller ?: return
+        val item = c.currentMediaItem ?: return
         if (next) c.addMediaItem(c.currentMediaItemIndex + 1, item) else c.addMediaItem(item)
     }
 
