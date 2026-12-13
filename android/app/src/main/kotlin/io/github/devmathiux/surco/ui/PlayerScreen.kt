@@ -63,7 +63,7 @@ import io.github.devmathiux.surco.R
 internal fun PlayerScreen(vm: SurcoViewModel, player: PlayerConnection) {
     val now = player.now
     val p = P
-    var menu by remember { mutableStateOf(false) }
+    var menu by remember { mutableStateOf(vm.demoMenu) }
     var changing by remember { mutableStateOf(false) }
     var sleeping by remember { mutableStateOf(false) }
     val ctx = LocalContext.current

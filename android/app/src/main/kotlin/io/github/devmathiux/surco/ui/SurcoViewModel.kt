@@ -50,6 +50,8 @@ class SurcoViewModel(private val app: Application) : AndroidViewModel(app) {
         private set
     var openPlaylist by mutableStateOf<PlaylistDetail?>(null)
         private set
+    /** Solo capturas de CI: el reproductor grande abre con el menú ⋯ abierto. */
+    var demoMenu = false
     /** Recomendadas al final de cada playlist (por ID), como en la PC. */
     val recs = androidx.compose.runtime.mutableStateMapOf<String, Recs>()
     var importing by mutableStateOf(false)
