@@ -472,7 +472,7 @@ fun SongMenuItems(
     if (player != null) DropdownMenuItem(text = { Text(stringResource(R.string.change_video)) }, onClick = { changing = true })
     onRemove?.let { DropdownMenuItem(text = { Text(stringResource(R.string.remove_from_playlist)) }, onClick = { it(); dismiss() }) }
     if (choosing) {
-        AddToDialog(vm.ownPlaylists(), onPick = { vm.addTo(it, song) }, onNew = { vm.createPlaylist(it, song) }, onClose = { choosing = false; dismiss() })
+        AddToDialog(vm.ownPlaylists(), onPick = { vm.addTo(it, song) }, onNew = { vm.createPlaylist(it, song) }, onClose = { choosing = false; dismiss() }, has = vm.playlistsWith(song))
     }
     if (changing && player != null) {
         ChangeVideoDialog(song, vm, player, onClose = { changing = false; dismiss() })
@@ -485,6 +485,8 @@ fun AddToDialog(
     onPick: (PlaylistSummary) -> Unit,
     onNew: (String) -> Unit,
     onClose: () -> Unit,
+    /** Las que ya tienen la canción: se muestran, pero no se pueden elegir. */
+    has: Set<String> = emptySet(),
 ) {
     var naming by remember { mutableStateOf(false) }
     if (naming) {
@@ -508,13 +510,21 @@ fun AddToDialog(
                     }
                 }
                 items(playlists, key = { it.id }) { p ->
-                    Text(
-                        p.name,
-                        Modifier.fillMaxWidth().clickable { onPick(p); onClose() }.padding(vertical = 10.dp),
-                        color = P.text,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
+                    if (p.id in has) {
+                        Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text(p.name, Modifier.weight(1f), color = P.textSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Spacer(Modifier.width(8.dp))
+                            Text(stringResource(R.string.already_there), color = P.textSecondary, style = MaterialTheme.typography.bodySmall)
+                        }
+                    } else {
+                        Text(
+                            p.name,
+                            Modifier.fillMaxWidth().clickable { onPick(p); onClose() }.padding(vertical = 10.dp),
+                            color = P.text,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                 }
             }
         },

@@ -18,7 +18,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.QueueMusic
-import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Bedtime
 import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material.icons.filled.Favorite
@@ -30,6 +30,7 @@ import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
+import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -62,7 +63,7 @@ import io.github.devmathiux.surco.R
 internal fun PlayerScreen(vm: SurcoViewModel, player: PlayerConnection) {
     val now = player.now
     val p = P
-    var adding by remember { mutableStateOf(false) }
+    var menu by remember { mutableStateOf(vm.demoMenu) }
     var changing by remember { mutableStateOf(false) }
     var sleeping by remember { mutableStateOf(false) }
     val ctx = LocalContext.current
@@ -125,7 +126,21 @@ internal fun PlayerScreen(vm: SurcoViewModel, player: PlayerConnection) {
                             modifier = Modifier.size(28.dp),
                         )
                     }
-                    IconButton(onClick = { adding = true }) { Icon(Icons.Filled.Add, stringResource(R.string.add_to), tint = p.text, modifier = Modifier.size(28.dp)) }
+                    // Mismo menú que en las listas: cola, "Agregar a", cambiar el video y
+                    // (si suena desde una playlist propia) sacarla de ahí.
+                    Box {
+                        IconButton(onClick = { menu = true }) { Icon(Icons.Filled.MoreVert, stringResource(R.string.more), tint = p.text, modifier = Modifier.size(28.dp)) }
+                        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                            val from = player.sourceId
+                            SongMenuItems(
+                                song, vm, { menu = false },
+                                onPlayNext = { player.enqueueCurrent(true) },
+                                onEnqueue = { player.enqueueCurrent(false) },
+                                onRemove = from?.let { id -> { vm.removeSongFrom(id, player.source, song) } },
+                                player = if (now.fromSong) player else null,
+                            )
+                        }
+                    }
                     if (now.fromSong) {
                         IconButton(onClick = { changing = true }) { Icon(Icons.Filled.SwapHoriz, stringResource(R.string.change_video), tint = p.text) }
                     }
@@ -185,9 +200,6 @@ internal fun PlayerScreen(vm: SurcoViewModel, player: PlayerConnection) {
     }
     if (sleeping) {
         SleepDialog(player, onPicked = { vm.say(it) }, onClose = { sleeping = false })
-    }
-    if (adding && song != null) {
-        AddToDialog(vm.ownPlaylists(), onPick = { vm.addTo(it, song) }, onNew = { vm.createPlaylist(it, song) }, onClose = { adding = false })
     }
 }
 

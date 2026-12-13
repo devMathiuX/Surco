@@ -44,3 +44,6 @@ for t in glass glow; do
   shot "$t-playlist" 20 --es surco_theme "$t" --es surco_screen playlist
 done
 shot dark-inicio 8 --es surco_theme dark
+# Reproductor grande con el menú ⋯ de la canción que suena.
+shot dark-reproductor-menu 15 --es surco_theme dark --es surco_screen player
+shot glass-reproductor-menu 15 --es surco_theme glass --es surco_screen player

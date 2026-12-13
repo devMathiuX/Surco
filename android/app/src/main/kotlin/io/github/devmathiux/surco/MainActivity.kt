@@ -25,6 +25,7 @@ import io.github.devmathiux.surco.ui.Splash
 import io.github.devmathiux.surco.ui.SurcoScreen
 import io.github.devmathiux.surco.ui.SurcoTheme
 import io.github.devmathiux.surco.ui.SurcoViewModel
+import io.github.devmathiux.surco.playback.toMediaItem
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
@@ -106,7 +107,8 @@ class MainActivity : ComponentActivity() {
      * Solo en el APK de prueba (debug): extras para sacar capturas en el
      * emulador de CI sin tocar la pantalla (como las variables SURCO_* del
      * iPhone). `surco_theme`, `surco_import` (link) y `surco_screen`
-     * (library | playlist = abre la primera playlist importada).
+     * (library | playlist = abre la primera playlist importada | player = la
+     * pone a sonar y abre el reproductor grande con el menú ⋯ abierto).
      */
     private fun demo(intent: Intent?) {
         if (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE == 0) return
@@ -121,6 +123,31 @@ class MainActivity : ComponentActivity() {
                     if (first != null && !vm.importing) {
                         vm.show(io.github.devmathiux.surco.ui.Screen.Playlist(first.id,
                             io.github.devmathiux.surco.ui.Screen.Library))
+                        return@launch
+                    }
+                    kotlinx.coroutines.delay(1000)
+                }
+            }
+            "player" -> lifecycleScope.launch {
+                repeat(60) {
+                    val first = vm.playlists.firstOrNull { it.id != SurcoViewModel.FAV_ID }
+                    if (first != null && !vm.importing) {
+                        vm.show(io.github.devmathiux.surco.ui.Screen.Playlist(first.id,
+                            io.github.devmathiux.surco.ui.Screen.Library))
+                        repeat(20) {
+                            val d = vm.openPlaylist
+                            if (d != null && d.id == first.id) {
+                                val items = d.songs.mapIndexed { i, s ->
+                                    s.toMediaItem(d.id, i, d.videos.getOrNull(i))
+                                }
+                                player.play(items, 0, from = d.name, fromId = d.id.takeIf { d.editable })
+                                vm.demoMenu = true
+                                vm.show(io.github.devmathiux.surco.ui.Screen.Player(
+                                    io.github.devmathiux.surco.ui.Screen.Library))
+                                return@launch
+                            }
+                            kotlinx.coroutines.delay(500)
+                        }
                         return@launch
                     }
                     kotlinx.coroutines.delay(1000)

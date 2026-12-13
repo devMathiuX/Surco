@@ -242,6 +242,40 @@ impl Core {
         Ok(self.detail(stored))
     }
 
+    /// Saca la canción `song` de la playlist (la primera que coincida). Es
+    /// lo que usa el reproductor grande, que sabe de qué playlist sale la
+    /// canción que suena pero no en qué posición está.
+    pub fn remove_song_from_playlist(&self, id: String, song: Song) -> Result<PlaylistDetail> {
+        let track = Track::from(song);
+        let mut stored = self.editable(&id)?;
+        let Some(i) = stored
+            .playlist
+            .tracks
+            .iter()
+            .position(|t| same_song(t, &track))
+        else {
+            return Err(SurcoError::Invalid(
+                "esa canción no está en la playlist".into(),
+            ));
+        };
+        stored.playlist.tracks.remove(i);
+        self.save(&stored)?;
+        Ok(self.detail(stored))
+    }
+
+    /// IDs de las playlists que ya tienen la canción (en "Agregar a" se
+    /// muestran como "Ya está", como en la PC).
+    pub fn playlists_with_song(&self, song: Song) -> Result<Vec<String>> {
+        let track = Track::from(song);
+        Ok(self
+            .store()?
+            .playlists()?
+            .iter()
+            .filter(|p| p.playlist.tracks.iter().any(|t| same_song(t, &track)))
+            .map(|p| p.playlist.id.clone())
+            .collect())
+    }
+
     /// Mueve la canción de `from` a `to` (arrastrándola).
     pub fn move_in_playlist(&self, id: String, from: u32, to: u32) -> Result<PlaylistDetail> {
         let mut stored = self.editable(&id)?;
@@ -380,6 +414,26 @@ mod tests {
         let d = core.playlist("spotify:abc".into()).unwrap();
         assert_eq!(d.songs.len(), 2);
         assert!(d.editable);
+    }
+
+    #[test]
+    fn now_playing_song_is_found_and_removed() {
+        let core = core();
+        let list = core.create_playlist("Mía".into()).unwrap();
+        for t in ["A", "B", "C"] {
+            core.add_to_playlist(list.id.clone(), song(t)).unwrap();
+        }
+        assert_eq!(
+            core.playlists_with_song(song("B")).unwrap(),
+            std::slice::from_ref(&list.id)
+        );
+        assert!(core.playlists_with_song(song("Z")).unwrap().is_empty());
+        let d = core
+            .remove_song_from_playlist(list.id.clone(), song("B"))
+            .unwrap();
+        let titles: Vec<_> = d.songs.iter().map(|s| s.title.as_str()).collect();
+        assert_eq!(titles, ["A", "C"]);
+        assert!(core.remove_song_from_playlist(list.id, song("B")).is_err());
     }
 
     #[test]

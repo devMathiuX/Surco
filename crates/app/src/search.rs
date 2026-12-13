@@ -1142,6 +1142,7 @@ pub fn song_menu(track: &Track, from: Option<(usize, usize)>) -> Message {
     Message::SongMenu(Some(Box::new(crate::playlists::SongMenu {
         track: track.clone(),
         from,
+        above: false,
     })))
 }
 

@@ -74,6 +74,8 @@
     <string name="add_to">Agregar a…</string>
     <string name="added_to">Se agregó a «%s»</string>
     <string name="already_in">Ya está en «%s»</string>
+    <string name="already_there">Ya está</string>
+    <string name="removed_from">Sacada de «%s»</string>
     <string name="remove_from_playlist">Sacar de la playlist</string>
     <string name="play_next">Reproducir después</string>
     <string name="add_queue">Agregar a la cola</string>

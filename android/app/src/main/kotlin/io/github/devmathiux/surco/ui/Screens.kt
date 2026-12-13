@@ -395,12 +395,12 @@ private fun PlaylistScreen(vm: SurcoViewModel, player: PlayerConnection, id: Str
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         PillButton(
                             stringResource(R.string.play_all),
-                            onClick = { player.play(items, 0, from = detail.name) },
+                            onClick = { player.play(items, 0, from = detail.name, fromId = detail.id.takeIf { detail.editable }) },
                             enabled = items.isNotEmpty(),
                             icon = Icons.Filled.PlayArrow,
                         )
                         Spacer(Modifier.width(8.dp))
-                        IconButton(onClick = { player.play(items, 0, shuffle = true, from = detail.name) }, enabled = items.isNotEmpty()) {
+                        IconButton(onClick = { player.play(items, 0, shuffle = true, from = detail.name, fromId = detail.id.takeIf { detail.editable }) }, enabled = items.isNotEmpty()) {
                             Icon(Icons.Filled.Shuffle, stringResource(R.string.shuffle), tint = P.accent)
                         }
                     }
@@ -448,7 +448,7 @@ private fun PlaylistScreen(vm: SurcoViewModel, player: PlayerConnection, id: Str
                 cover = videoCover(detail.videos.getOrNull(i)),
                 current = current,
                 playing = current && player.now.playing,
-                onClick = { player.play(items, i, from = detail.name) },
+                onClick = { player.play(items, i, from = detail.name, fromId = detail.id.takeIf { detail.editable }) },
                 menu = { dismiss ->
                     SongMenuItems(
                         song, vm, dismiss,
