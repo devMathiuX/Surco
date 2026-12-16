@@ -20,6 +20,7 @@ use surco_resolver::{cache_key, BoxFuture, Candidate, Match, Resolver, Searcher}
 use surco_storage::Store;
 
 mod account;
+mod audio;
 mod library;
 mod recs;
 mod share;
@@ -432,6 +433,8 @@ pub struct Core {
     urls: Mutex<HashMap<String, (StreamInfo, Instant, usize)>>,
     /// Camino con el que arranca cada video: el último que anduvo.
     route: std::sync::atomic::AtomicUsize,
+    /// Audios que se están bajando o ya se bajaron (ver [`audio`]).
+    downloads: audio::Downloads,
     /// Un candado por video: pedidos simultáneos de la misma URL (AVPlayer
     /// pide varios rangos a la vez) esperan al primero en vez de repetirlo.
     fetching: Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
@@ -638,6 +641,7 @@ impl Core {
             any_http: HttpClient::new(),
             urls: Mutex::new(HashMap::new()),
             route: std::sync::atomic::AtomicUsize::new(0),
+            downloads: audio::Downloads::default(),
             fetching: Mutex::new(HashMap::new()),
             youtube: youtube::Youtube::default(),
         }))
@@ -877,97 +881,15 @@ impl Core {
     /// Para iOS: AVPlayer pide el audio por acá (ver ios/Surco/AudioLoader.swift),
     /// así la descarga sale por IPv4 con el mismo cliente que pidió la URL
     /// (YouTube la ata a esa IP), con su `User-Agent`, y una URL vencida
-    /// (403) se renueva sola.
+    /// (403) se renueva sola. El audio se baja entero en un solo pedido
+    /// (ver [`audio`]) y los pedazos salen de lo ya bajado.
     pub async fn read_audio(
-        &self,
+        self: Arc<Self>,
         video_id: String,
         start: u64,
         length: u64,
     ) -> Result<AudioChunk> {
-        use reqwest::header::{CONTENT_RANGE, RANGE, USER_AGENT};
-        let end = start + length.max(1) - 1;
-        let mut refresh = false;
-        // Camino por el que se pide la URL nueva después de un 403.
-        let mut next_route: Option<usize> = None;
-        let mut forbidden = 0usize;
-        let mut last = SurcoError::Network("la URL del audio sigue dando 403".into());
-        for attempt in 0..(3 + ROUTES.len() * 2) {
-            if attempt > 0 && !refresh {
-                // Se cortó la conexión: un respiro antes de reintentar.
-                tokio::time::sleep(Duration::from_millis(500 * attempt.min(4) as u64)).await;
-            }
-            let wanted =
-                next_route.unwrap_or_else(|| self.route.load(std::sync::atomic::Ordering::Relaxed));
-            let (info, route) = self.stream_by(&video_id, refresh, wanted).await?;
-            let stream = to_stream(info, STREAM_URL_TTL);
-            refresh = false;
-            // Sin tope, una conexión que se cuelga deja a AVPlayer esperando
-            // para siempre (la canción se queda parada a mitad).
-            let mut request = self
-                .route_http(route)
-                .get(&stream.url)
-                .header(RANGE, format!("bytes={start}-{end}"))
-                .timeout(READ_AUDIO_TIMEOUT);
-            if let Some(agent) = &stream.user_agent {
-                request = request.header(USER_AGENT, agent);
-            }
-            let response = match request.send().await {
-                Ok(r) => r,
-                Err(e) => {
-                    last = SurcoError::Network(chain(&e));
-                    continue;
-                }
-            };
-            let status = response.status();
-            if status.as_u16() == 403 || status.as_u16() == 410 {
-                // YouTube a veces da el primer pedazo y después corta la URL
-                // (aunque se pida otra) para un cliente o una IP: primero
-                // una URL nueva por el mismo camino, después el siguiente.
-                forbidden += 1;
-                refresh = true;
-                let step = usize::from(forbidden.is_multiple_of(2));
-                next_route = Some((route + step) % ROUTES.len());
-                if forbidden >= ROUTES.len() * 2 {
-                    last = SurcoError::Network(format!(
-                        "la URL del audio sigue dando 403 (probé {} caminos)",
-                        ROUTES.len()
-                    ));
-                    break;
-                }
-                tracing::warn!(video = %video_id, route, forbidden, "403 al bajar audio");
-                continue;
-            }
-            if !status.is_success() {
-                return Err(SurcoError::Network(format!("YouTube contestó {status}")));
-            }
-            // "Content-Range: bytes 0-1048575/3456789" trae el largo total.
-            let total = response
-                .headers()
-                .get(CONTENT_RANGE)
-                .and_then(|v| v.to_str().ok())
-                .and_then(|v| v.rsplit('/').next())
-                .and_then(|v| v.parse::<u64>().ok())
-                .or_else(|| response.content_length().map(|l| start + l));
-            let data = match response.bytes().await {
-                Ok(d) => d.to_vec(),
-                Err(e) => {
-                    last = SurcoError::Network(chain(&e));
-                    continue;
-                }
-            };
-            if route != self.route.load(std::sync::atomic::Ordering::Relaxed) && forbidden > 0 {
-                // El plan B anduvo: las canciones que siguen arrancan por ahí.
-                tracing::warn!(video = %video_id, route, "audio por otro camino");
-                self.route
-                    .store(route, std::sync::atomic::Ordering::Relaxed);
-            }
-            return Ok(AudioChunk {
-                total: total.unwrap_or(start + data.len() as u64),
-                data,
-                mime: stream.mime,
-            });
-        }
-        Err(last)
+        audio::read(&self, &video_id, start, length).await
     }
 
     /// Anota en el historial que empezó a sonar una canción.
