@@ -524,35 +524,106 @@ pub async fn warm_up(client: &reqwest::Client) -> Result<()> {
     post(client, "visitor_id", body, &[]).await.map(|_| ())
 }
 
+/// Cliente de YouTube con el que se pide la URL del audio.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PlayerClient {
+    /// Apple Vision Pro (ver [`VR_NAME`]): el de siempre.
+    VisionOs,
+    /// La app YouTube Studio del iPhone: tampoco necesita JavaScript ni PO
+    /// token (como en yt-dlp, `ios_producer`). Plan B cuando YouTube corta
+    /// el audio del de Vision Pro.
+    IosProducer,
+}
+
+const PRODUCER_NAME: &str = "IOS_PRODUCER";
+const PRODUCER_ID: &str = "92";
+const PRODUCER_VERSION: &str = "0.147.945";
+const PRODUCER_USER_AGENT: &str =
+    "com.google.ios.youtubeproducer/0.147.945 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)";
+
+impl PlayerClient {
+    fn context(self) -> Value {
+        match self {
+            Self::VisionOs => json!({
+                "clientName": VR_NAME,
+                "clientVersion": VR_VERSION,
+                "deviceMake": "Apple",
+                "deviceModel": "RealityDevice17,1",
+                "userAgent": VR_USER_AGENT,
+                "osName": "visionOS",
+                "osVersion": "26.5.23O471",
+                "hl": "en",
+                "gl": "US",
+            }),
+            Self::IosProducer => json!({
+                "clientName": PRODUCER_NAME,
+                "clientVersion": PRODUCER_VERSION,
+                "deviceMake": "Apple",
+                "deviceModel": "iPhone16,2",
+                "userAgent": PRODUCER_USER_AGENT,
+                "osName": "iPhone",
+                "osVersion": "18.3.2.22D82",
+                "hl": "en",
+                "gl": "US",
+            }),
+        }
+    }
+
+    fn id(self) -> &'static str {
+        match self {
+            Self::VisionOs => VR_ID,
+            Self::IosProducer => PRODUCER_ID,
+        }
+    }
+
+    fn version(self) -> &'static str {
+        match self {
+            Self::VisionOs => VR_VERSION,
+            Self::IosProducer => PRODUCER_VERSION,
+        }
+    }
+
+    fn user_agent(self) -> &'static str {
+        match self {
+            Self::VisionOs => VR_USER_AGENT,
+            Self::IosProducer => PRODUCER_USER_AGENT,
+        }
+    }
+}
+
 /// URL del audio pedida directamente a YouTube con el cliente de Vision Pro. `client` tiene que salir por IPv4, igual que la descarga
 /// (la URL queda atada a la IP que la pidió).
 pub async fn player(client: &reqwest::Client, video: &str) -> Result<StreamInfo> {
+    player_as(client, video, PlayerClient::VisionOs).await
+}
+
+/// Como [`player`], con otro cliente de YouTube. La descarga tiene que salir
+/// por el mismo `client` HTTP (misma IP).
+pub async fn player_as(
+    client: &reqwest::Client,
+    video: &str,
+    as_client: PlayerClient,
+) -> Result<StreamInfo> {
     if !visitor_known() {
         let _ = warm_up(client).await;
     }
     let had_visitor = visitor_known();
-    match player_once(client, video).await {
+    match player_once(client, video, as_client).await {
         // La respuesta trajo un visitorData nuevo: con él suele andar.
         Err(Error::BotCheck(_)) if !had_visitor && visitor_known() => {
-            player_once(client, video).await
+            player_once(client, video, as_client).await
         }
         other => other,
     }
 }
 
-async fn player_once(client: &reqwest::Client, video: &str) -> Result<StreamInfo> {
+async fn player_once(
+    client: &reqwest::Client,
+    video: &str,
+    as_client: PlayerClient,
+) -> Result<StreamInfo> {
     let body = json!({
-        "context": {"client": {
-            "clientName": VR_NAME,
-            "clientVersion": VR_VERSION,
-            "deviceMake": "Apple",
-            "deviceModel": "RealityDevice17,1",
-            "userAgent": VR_USER_AGENT,
-            "osName": "visionOS",
-            "osVersion": "26.5.23O471",
-            "hl": "en",
-            "gl": "US",
-        }},
+        "context": {"client": as_client.context()},
         "videoId": video,
         "contentCheckOk": true,
         "racyCheckOk": true,
@@ -562,13 +633,15 @@ async fn player_once(client: &reqwest::Client, video: &str) -> Result<StreamInfo
         "player",
         body,
         &[
-            ("User-Agent", VR_USER_AGENT),
-            ("X-YouTube-Client-Name", VR_ID),
-            ("X-YouTube-Client-Version", VR_VERSION),
+            ("User-Agent", as_client.user_agent()),
+            ("X-YouTube-Client-Name", as_client.id()),
+            ("X-YouTube-Client-Version", as_client.version()),
         ],
     )
     .await?;
-    parse_player(&v)
+    let mut info = parse_player(&v)?;
+    info.user_agent = Some(as_client.user_agent().to_owned());
+    Ok(info)
 }
 
 fn parse_player(v: &Value) -> Result<StreamInfo> {

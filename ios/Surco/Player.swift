@@ -568,10 +568,19 @@ final class Player {
         guard let index else { return }
         stuckSince = nil
         guard recoveries < 3 else {
-            player.pause()
-            playing = false
-            error = AudioLoader.lastError ?? tr("error_play")
-            updateNowPlaying()
+            // No hubo caso: avisa y pasa a la siguiente en vez de quedarse
+            // trabada (si era la última, queda en pausa).
+            let text = AudioLoader.lastError ?? tr("error_play")
+            AudioLog.write("se rinde: \(text)")
+            recoveries = 0
+            if index + 1 < queue.count || repeatMode == .all {
+                next()
+            } else {
+                player.pause()
+                playing = false
+                updateNowPlaying()
+            }
+            error = text
             return
         }
         recoveries += 1
