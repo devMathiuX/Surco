@@ -605,7 +605,7 @@ private fun QueueScreen(vm: SurcoViewModel, player: PlayerConnection) {
                     DragRow(
                         title = e.title,
                         subtitle = e.artist,
-                        cover = e.artwork,
+                        cover = e.artwork ?: laterCover(vm, e.mediaId),
                         dragging = dragging,
                         current = current,
                         faded = i < player.now.index,
@@ -620,6 +620,18 @@ private fun QueueScreen(vm: SurcoViewModel, player: PlayerConnection) {
             }
         }
     }
+}
+
+/**
+ * Portada de una canción de la cola cuyo video se supo después de ponerla a
+ * sonar (la playlist abierta se resuelve en segundo plano). El id es
+ * `playlist#posición#canción` (ver `toMediaItem`).
+ */
+private fun laterCover(vm: SurcoViewModel, mediaId: String): android.net.Uri? {
+    val parts = mediaId.split('#')
+    if (parts.size < 3) return null
+    val open = vm.openPlaylist?.takeIf { it.id == parts[0] } ?: return null
+    return videoCover(parts[1].toIntOrNull()?.let { open.videos.getOrNull(it) })
 }
 
 /** Fila de una lista que se ordena arrastrando (cola, mover canciones). */
