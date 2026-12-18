@@ -204,6 +204,7 @@
     <string name="sort_manual">Move songs by hand</string>
     <string name="sort_done">Done</string>
     <string name="move_up">Move up</string>
+    <string name="drag_hint">Press and hold a song to move it.</string>
     <string name="move_down">Move down</string>
     <string name="normalize">Even volume</string>
     <string name="normalize_hint">Turns down louder songs so the volume doesn\'t jump between songs.</string>
