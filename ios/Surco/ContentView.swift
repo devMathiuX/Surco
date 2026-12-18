@@ -72,6 +72,12 @@ struct ContentView: View {
                     if let q = model.env["SURCO_PLAY"] ?? (model.env["SURCO_SCREEN"] == "player" ? model.env["SURCO_QUERY"] : nil),
                        let first = try? await model.core?.searchVideos(query: q, limit: 5).first {
                         player.play(video: first)
+                        // SURCO_SEEK=<segundo>: a los 20 s salta ahí (prueba
+                        // de saltos con el audio de prueba).
+                        if let to = model.env["SURCO_SEEK"].flatMap(Double.init) {
+                            try? await Task.sleep(for: .seconds(20))
+                            player.seek(to: to)
+                        }
                     }
                 }
                 .onAppear {

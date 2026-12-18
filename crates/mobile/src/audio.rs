@@ -7,6 +7,12 @@
 //! (una canción entera, como hace yt-dlp con sus pedazos de 10 MiB) y se lee
 //! a medida que llega: AVPlayer recibe sus pedazos de lo ya bajado sin
 //! esperar al final.
+//!
+//! Lo que recibe AVPlayer no es el m4a tal cual sino el mismo audio como AAC
+//! con cabeceras ADTS (ver [`crate::adts`]): con el m4a fragmentado AVPlayer
+//! esperaba a tenerlo entero antes de sonar (hasta 10 s la primera canción
+//! con datos móviles); con ADTS arranca con el primer pedazo. Si el archivo
+//! no se puede convertir, va el m4a como antes.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -15,6 +21,7 @@ use std::time::Duration;
 use reqwest::header::{CONTENT_RANGE, RANGE, USER_AGENT};
 use tokio::sync::watch;
 
+use crate::adts::Adts;
 use crate::{chain, to_stream, AudioChunk, Core, Result, SurcoError, ROUTES};
 use surco_provider::STREAM_URL_TTL;
 
@@ -27,6 +34,9 @@ const STALL: Duration = Duration::from_secs(20);
 const KEEP: usize = 4;
 /// Cortes de red seguidos tras los cuales se abandona la bajada.
 const MAX_NET_ERRORS: u32 = 4;
+/// Un pedido de AVPlayer se contesta en cuanto hay esto (o lo que pidió, si
+/// es menos), sin esperar al pedazo entero: así suena antes.
+const MIN_PIECE: u64 = 64 << 10;
 
 /// Bajadas en curso o terminadas, de la menos a la más usada.
 #[derive(Default)]
@@ -34,11 +44,30 @@ pub(crate) struct Downloads(Mutex<Vec<(String, Arc<Download>)>>);
 
 /// Un audio que se está bajando.
 struct Download {
+    /// Lo que se le da a AVPlayer (AAC con ADTS, o el m4a tal cual).
     data: Mutex<Vec<u8>>,
     mime: Mutex<String>,
     progress: watch::Sender<Progress>,
     /// Ya no se usa (salió de la lista): la bajada se corta.
     dropped: AtomicBool,
+    /// Cómo se pasa lo que llega de YouTube a `data`.
+    conv: Mutex<Conv>,
+}
+
+/// Qué se hace con los bytes del m4a que llegan.
+enum Conv {
+    /// Se pasan a ADTS. `head` guarda lo recibido hasta saber si se puede
+    /// (por si hay que volver al m4a).
+    Adts { adts: Adts, head: Vec<u8> },
+    /// Van tal cual.
+    Raw,
+}
+
+/// Qué hizo [`Download::feed`].
+enum Fed {
+    Ok,
+    /// El m4a ya no se puede seguir convirtiendo.
+    Broken(String),
 }
 
 #[derive(Clone, Default)]
@@ -47,24 +76,105 @@ struct Progress {
     len: u64,
     /// Largo total del archivo, cuando se sabe.
     total: Option<u64>,
+    /// Duración exacta del audio (0 si no se sabe).
+    seconds: f64,
     /// La bajada terminó (entera o con `error`).
     done: bool,
     error: Option<String>,
 }
 
 impl Download {
-    fn new(data: Vec<u8>, total: Option<u64>, mime: String) -> Arc<Self> {
-        let len = data.len() as u64;
+    fn new() -> Arc<Self> {
         Arc::new(Self {
-            data: Mutex::new(data),
-            mime: Mutex::new(mime),
-            progress: watch::Sender::new(Progress {
-                len,
-                total,
-                ..Progress::default()
-            }),
+            data: Mutex::new(Vec::new()),
+            mime: Mutex::new("audio/aac".into()),
+            progress: watch::Sender::new(Progress::default()),
             dropped: AtomicBool::new(false),
+            conv: Mutex::new(Conv::Adts {
+                adts: Adts::new(),
+                head: Vec::new(),
+            }),
         })
+    }
+
+    /// Bytes del m4a ya recibidos: la bajada sigue desde ahí.
+    fn raw_len(&self) -> u64 {
+        match self.conv.lock().as_deref() {
+            Ok(Conv::Adts { adts, .. }) => adts.consumed(),
+            _ => self.data.lock().map(|d| d.len() as u64).unwrap_or(0),
+        }
+    }
+
+    /// Bytes nuevos del m4a (que mide `raw_total` en total).
+    fn feed(&self, bytes: &[u8], raw_total: Option<u64>) -> Fed {
+        let (Ok(mut conv), Ok(mut data)) = (self.conv.lock(), self.data.lock()) else {
+            return Fed::Broken("audio bloqueado".into());
+        };
+        let mut seconds = 0.0;
+        let total = match &mut *conv {
+            Conv::Raw => {
+                data.extend_from_slice(bytes);
+                raw_total
+            }
+            Conv::Adts { adts, head } => match adts.push(bytes, &mut data) {
+                Ok(()) if adts.total().is_some() => {
+                    head.clear();
+                    seconds = adts.seconds();
+                    adts.total()
+                }
+                Ok(()) => {
+                    head.extend_from_slice(bytes);
+                    None
+                }
+                Err(e) if adts.total().is_none() => {
+                    // No es como los de YouTube: va el m4a tal cual.
+                    tracing::warn!(error = e.0, "audio sin pasar a AAC");
+                    head.extend_from_slice(bytes);
+                    *data = std::mem::take(head);
+                    *conv = Conv::Raw;
+                    if let Ok(mut m) = self.mime.lock() {
+                        *m = "audio/mp4".into();
+                    }
+                    raw_total
+                }
+                Err(e) => return Fed::Broken(format!("no se pudo pasar a AAC: {}", e.0)),
+            },
+        };
+        let len = data.len() as u64;
+        self.progress.send_modify(|p| {
+            p.len = len;
+            if total.is_some() {
+                p.total = total;
+                p.seconds = seconds;
+            }
+        });
+        Fed::Ok
+    }
+
+    /// Llegó el m4a entero: completa el AAC.
+    fn complete(&self) -> Fed {
+        let (Ok(mut conv), Ok(mut data)) = (self.conv.lock(), self.data.lock()) else {
+            return Fed::Broken("audio bloqueado".into());
+        };
+        let total = match &mut *conv {
+            Conv::Raw => data.len() as u64,
+            Conv::Adts { adts, head } => {
+                if adts.total().is_none() || adts.finish(&mut data).is_err() {
+                    // Terminó sin poder convertirse: el m4a tal cual.
+                    *data = std::mem::take(head);
+                    *conv = Conv::Raw;
+                    if let Ok(mut m) = self.mime.lock() {
+                        *m = "audio/mp4".into();
+                    }
+                }
+                data.len() as u64
+            }
+        };
+        self.progress.send_modify(|p| {
+            p.len = total;
+            p.total = Some(total);
+        });
+        Fed::Ok
     }
 
     fn mime(&self) -> String {
@@ -95,8 +205,9 @@ pub(crate) async fn read(
     loop {
         let p = rx.borrow_and_update().clone();
         let want = start + length.max(1);
+        let enough = start + length.clamp(1, MIN_PIECE);
         let ready = match p.total {
-            Some(total) => p.len >= want.min(total),
+            Some(total) => p.len >= enough.min(total),
             None => false,
         };
         if ready || (p.done && p.len > start) || p.total.is_some_and(|t| start >= t) {
@@ -113,6 +224,7 @@ pub(crate) async fn read(
                 total: p.total.unwrap_or(p.len),
                 data,
                 mime: download.mime(),
+                seconds: p.seconds,
             });
         }
         if p.done {
@@ -133,7 +245,7 @@ pub(crate) async fn read(
 /// retoma desde donde quedó.
 fn get_or_start(core: &Arc<Core>, video: &str) -> Arc<Download> {
     let Ok(mut list) = core.downloads.0.lock() else {
-        let fresh = Download::new(Vec::new(), None, "audio/mp4".into());
+        let fresh = Download::new();
         spawn(core, video, fresh.clone());
         return fresh;
     };
@@ -142,14 +254,16 @@ fn get_or_start(core: &Arc<Core>, video: &str) -> Arc<Download> {
     let download = match existing {
         Some(d) if d.progress.borrow().error.is_none() => d,
         Some(failed) => {
-            let p = failed.progress.borrow().clone();
-            let data = failed.data.lock().map(|d| d.clone()).unwrap_or_default();
-            let again = Download::new(data, p.total, failed.mime());
-            spawn(core, video, again.clone());
-            again
+            // La bajada anterior ya terminó (con error): sigue la misma.
+            failed.progress.send_modify(|p| {
+                p.done = false;
+                p.error = None;
+            });
+            spawn(core, video, failed.clone());
+            failed
         }
         None => {
-            let fresh = Download::new(Vec::new(), None, "audio/mp4".into());
+            let fresh = Download::new();
             spawn(core, video, fresh.clone());
             fresh
         }
@@ -184,14 +298,14 @@ async fn run(core: &Core, video: &str, download: &Download) -> Result<()> {
     let mut next_route: Option<usize> = None;
     let mut forbidden = 0usize;
     let mut net_errors = 0u32;
+    let mut raw_total: Option<u64> = None;
     loop {
         if download.dropped.load(Ordering::Relaxed) {
             return Ok(());
         }
-        let p = download.progress.borrow().clone();
-        let offset = p.len;
-        if p.total.is_some_and(|t| offset >= t) {
-            return Ok(());
+        let offset = download.raw_len();
+        if raw_total.is_some_and(|t| offset >= t) {
+            return finished(download.complete());
         }
         let wanted = next_route.unwrap_or_else(|| core.route.load(Ordering::Relaxed));
         let (info, route) = core.stream_by(video, refresh, wanted).await?;
@@ -249,12 +363,18 @@ async fn run(core: &Core, video: &str, download: &Download) -> Result<()> {
             .and_then(|v| v.rsplit('/').next())
             .and_then(|v| v.parse::<u64>().ok())
             .or_else(|| response.content_length().map(|l| offset + l));
-        if let Ok(mut m) = download.mime.lock() {
-            m.clone_from(&stream.mime);
+        if stream.mime != "audio/mp4" {
+            // No es m4a (webm): va tal cual.
+            if let Ok(mut conv) = download.conv.lock() {
+                if matches!(*conv, Conv::Adts { .. }) && offset == 0 {
+                    *conv = Conv::Raw;
+                    if let Ok(mut m) = download.mime.lock() {
+                        m.clone_from(&stream.mime);
+                    }
+                }
+            }
         }
-        download
-            .progress
-            .send_modify(|p| p.total = total.or(p.total));
+        raw_total = total.or(raw_total);
         if forbidden > 0 && route != core.route.load(Ordering::Relaxed) {
             // El plan B anduvo: las canciones que siguen arrancan por ahí.
             tracing::warn!(video, route, "audio por otro camino");
@@ -269,14 +389,9 @@ async fn run(core: &Core, video: &str, download: &Download) -> Result<()> {
             match tokio::time::timeout(STALL, response.chunk()).await {
                 Ok(Ok(Some(bytes))) => {
                     got += bytes.len() as u64;
-                    let len = match download.data.lock() {
-                        Ok(mut d) => {
-                            d.extend_from_slice(&bytes);
-                            d.len() as u64
-                        }
-                        Err(_) => return Err(SurcoError::Network("audio bloqueado".into())),
-                    };
-                    download.progress.send_modify(|p| p.len = len);
+                    if let Fed::Broken(e) = download.feed(&bytes, raw_total) {
+                        return Err(SurcoError::Network(e));
+                    }
                 }
                 Ok(Ok(None)) => break,
                 Ok(Err(_)) | Err(_) => {
@@ -296,8 +411,62 @@ async fn run(core: &Core, video: &str, download: &Download) -> Result<()> {
         }
         if total.is_none() {
             // Sin largo total: lo que llegó es todo.
-            download.progress.send_modify(|p| p.total = Some(p.len));
-            return Ok(());
+            return finished(download.complete());
         }
+    }
+}
+
+fn finished(fed: Fed) -> Result<()> {
+    match fed {
+        Fed::Ok => Ok(()),
+        Fed::Broken(e) => Err(SurcoError::Network(e)),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn fetch(file: &[u8], step: usize) -> (Vec<u8>, String, Progress) {
+        let d = Download::new();
+        for piece in file.chunks(step) {
+            assert!(matches!(d.feed(piece, Some(file.len() as u64)), Fed::Ok));
+        }
+        assert!(matches!(d.complete(), Fed::Ok));
+        let data = d.data.lock().map(|d| d.clone()).unwrap_or_default();
+        let p = d.progress.borrow().clone();
+        (data, d.mime(), p)
+    }
+
+    #[test]
+    fn fragmented_m4a_goes_out_as_aac() {
+        let file = include_bytes!("../tests/fixtures/fragmentos.m4a");
+        let (data, mime, p) = fetch(file, 1000);
+        assert_eq!(mime, "audio/aac");
+        assert_eq!(&data[..2], &[0xff, 0xf1]);
+        assert_eq!(p.total, Some(data.len() as u64));
+        assert!((p.seconds - 6.0).abs() < 0.1);
+    }
+
+    #[test]
+    fn total_is_known_after_the_first_bytes() {
+        let file = include_bytes!("../tests/fixtures/fragmentos.m4a");
+        let d = Download::new();
+        assert!(matches!(
+            d.feed(&file[..4096], Some(file.len() as u64)),
+            Fed::Ok
+        ));
+        let p = d.progress.borrow().clone();
+        assert!(p.total.is_some());
+        assert!(p.len > 0);
+    }
+
+    #[test]
+    fn other_m4a_goes_as_is() {
+        let file = include_bytes!("../../player/tests/fixtures/tone.m4a");
+        let (data, mime, p) = fetch(file, 1000);
+        assert_eq!(mime, "audio/mp4");
+        assert_eq!(data, file.to_vec());
+        assert_eq!(p.total, Some(file.len() as u64));
     }
 }

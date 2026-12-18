@@ -106,6 +106,8 @@ final class Player {
     /// Duración real de la canción que suena (la de YouTube). AVPlayer a
     /// veces calcula el doble con estos archivos y deja la mitad en silencio.
     @ObservationIgnored private var knownDuration: Double = 0
+    /// Video del `player` actual.
+    @ObservationIgnored private var currentVideo: String?
     @ObservationIgnored private var prefetchTask: Task<Void, Never>?
     @ObservationIgnored private var artworkFor: String?
     @ObservationIgnored private var artwork: MPMediaItemArtwork?
@@ -318,6 +320,7 @@ final class Player {
         updateNowPlaying()
     }
 
+
     func jump(to item: QueueItem) {
         pauseOnStart = false
         if let i = queue.firstIndex(of: item) { load(i) }
@@ -339,6 +342,7 @@ final class Player {
         loudnessDb = nil
         duration = Double(queue[i].song?.durationMs ?? 0) / 1000
         knownDuration = 0
+        currentVideo = nil
         prefetchTask?.cancel()
         finishFade()
         dropStandby()
@@ -375,6 +379,7 @@ final class Player {
     /// `player` (la transición): solo falta anotarlo y seguirlo.
     private func start(video: String, item: QueueItem, prepared: AVPlayerItem? = nil) {
         AudioLoader.lastError = nil
+        currentVideo = video
         let playerItem = prepared ?? makeItem(video: video)
         statusObserver = playerItem.observe(\.status) { [weak self] observed, _ in
             let failed = observed.status == .failed
@@ -444,6 +449,13 @@ final class Player {
             guard self.player.currentItem === playerItem else { return }
             self.loudnessDb = stream?.loudnessDb
             guard let secs = duration, secs > 0 else { return }
+            if let exact = AudioLoader.aacSeconds(video) {
+                // AAC suelto: termina solo donde termina el audio.
+                self.knownDuration = exact
+                self.duration = exact
+                self.updateNowPlaying()
+                return
+            }
             let real = Double(secs) + 1
             self.knownDuration = real
             self.duration = real
@@ -486,7 +498,19 @@ final class Player {
         guard let item = player.currentItem else { return }
         position = time.seconds.isFinite ? time.seconds : 0
         let total = item.duration.seconds
-        if knownDuration > 0 {
+        if let video = currentVideo, let exact = AudioLoader.aacSeconds(video) {
+            // AAC suelto: la duración exacta es la del núcleo (AVPlayer la
+            // estima) y no hace falta cortar en la de YouTube.
+            if knownDuration != exact {
+                knownDuration = exact
+                item.forwardPlaybackEndTime = .invalid
+                AudioLog.write("AAC suelto: dura \(exact) s (AVPlayer estima \(total))")
+            }
+            duration = exact
+            // Tras un salto el reloj de AVPlayer puede quedar corrido unos
+            // segundos (ubica el salto con su estimación).
+            position = min(position, exact)
+        } else if knownDuration > 0 {
             duration = total.isFinite && total > 0 ? min(total, knownDuration) : knownDuration
         } else if total.isFinite, total > 0 {
             duration = total
@@ -559,7 +583,11 @@ final class Player {
     /// Terminó, pero faltaba bastante según la duración de YouTube.
     private func endedEarly() -> Bool {
         let t = player.currentTime().seconds
-        return knownDuration > 0 && t.isFinite && t < knownDuration - 5
+        // Con AAC suelto, tras un salto el reloj puede quedar corrido hasta
+        // un 5 %: más margen para no recargar el final de balde.
+        let aac = currentVideo.flatMap { AudioLoader.aacSeconds($0) } != nil
+        let margin = aac ? max(5, knownDuration * 0.05) : 5
+        return knownDuration > 0 && t.isFinite && t < knownDuration - margin
     }
 
     /// Vuelve a cargar la canción actual desde el segundo en que iba (con
