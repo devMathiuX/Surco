@@ -9,8 +9,9 @@ import AVFoundation
 ///
 /// El núcleo entrega el audio como AAC suelto (ADTS, `audio/aac`) en vez del
 /// m4a de YouTube: con el m4a AVPlayer no arrancaba hasta tenerlo entero.
-/// Con AAC suelto AVPlayer solo estima la duración, así que se anota la
-/// exacta (`aacSeconds`) para que el reproductor corrija los saltos.
+/// Con AAC suelto AVPlayer solo estima la duración (y ubica los saltos con
+/// esa estimación, a unos segundos del lugar exacto), así que se anota la
+/// exacta (`aacSeconds`) para mostrarla.
 final class AudioLoader: NSObject, AVAssetResourceLoaderDelegate {
     static let scheme = "surco-audio"
     /// 1 MiB: unos 60 s de audio a 128 kb/s.

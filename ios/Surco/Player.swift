@@ -108,10 +108,6 @@ final class Player {
     @ObservationIgnored private var knownDuration: Double = 0
     /// Video del `player` actual.
     @ObservationIgnored private var currentVideo: String?
-    /// Con AAC suelto, AVPlayer ubica los saltos según la duración que
-    /// estima (puede errarle un 5 %): se le pide otro segundo para caer donde
-    /// corresponde, y su reloj queda corrido esto respecto del real.
-    @ObservationIgnored private var timeShift: Double = 0
     @ObservationIgnored private var prefetchTask: Task<Void, Never>?
     @ObservationIgnored private var artworkFor: String?
     @ObservationIgnored private var artwork: MPMediaItemArtwork?
@@ -320,30 +316,10 @@ final class Player {
 
     func seek(to seconds: Double) {
         position = seconds
-        player.seek(to: CMTime(seconds: avTime(seconds), preferredTimescale: 600))
+        player.seek(to: CMTime(seconds: seconds, preferredTimescale: 600))
         updateNowPlaying()
     }
 
-    /// Segundo real de la canción según el reloj de AVPlayer.
-    private func realTime(_ t: Double) -> Double {
-        t - timeShift
-    }
-
-    /// El segundo que hay que pedirle a AVPlayer para caer en el segundo
-    /// real `seconds`. Con AAC suelto AVPlayer reparte los bytes según su
-    /// duración estimada; con la exacta (del núcleo) se corrige.
-    private func avTime(_ seconds: Double) -> Double {
-        timeShift = 0
-        guard let video = currentVideo, let exact = AudioLoader.aacSeconds(video),
-              let item = player.currentItem else { return seconds }
-        let estimated = item.duration.seconds
-        guard estimated.isFinite, estimated > 0, exact > 0 else { return seconds }
-        let target = seconds * estimated / exact
-        timeShift = target - seconds
-        AudioLog.write(String(format: "salto a %.1f s: AVPlayer %.1f (estima %.1f de %.1f)",
-                              seconds, target, estimated, exact))
-        return target
-    }
 
     func jump(to item: QueueItem) {
         pauseOnStart = false
@@ -366,7 +342,6 @@ final class Player {
         loudnessDb = nil
         duration = Double(queue[i].song?.durationMs ?? 0) / 1000
         knownDuration = 0
-        timeShift = 0
         currentVideo = nil
         prefetchTask?.cancel()
         finishFade()
@@ -415,8 +390,7 @@ final class Player {
                 guard let self else { return }
                 if failed { self.error = text ?? tr("error_play") }
                 if ready, self.pendingSeek > 0, self.player.currentItem === observed {
-                    let target = self.avTime(self.pendingSeek)
-                    self.player.seek(to: CMTime(seconds: target, preferredTimescale: 600))
+                    self.player.seek(to: CMTime(seconds: self.pendingSeek, preferredTimescale: 600))
                     self.pendingSeek = 0
                 }
                 self.loading = false
@@ -522,7 +496,7 @@ final class Player {
 
     private func tick(_ time: CMTime) {
         guard let item = player.currentItem else { return }
-        position = time.seconds.isFinite ? max(0, realTime(time.seconds)) : 0
+        position = time.seconds.isFinite ? time.seconds : 0
         let total = item.duration.seconds
         if let video = currentVideo, let exact = AudioLoader.aacSeconds(video) {
             // AAC suelto: la duración exacta es la del núcleo (AVPlayer la
@@ -533,6 +507,9 @@ final class Player {
                 AudioLog.write("AAC suelto: dura \(exact) s (AVPlayer estima \(total))")
             }
             duration = exact
+            // Tras un salto el reloj de AVPlayer puede quedar corrido unos
+            // segundos (ubica el salto con su estimación).
+            position = min(position, exact)
         } else if knownDuration > 0 {
             duration = total.isFinite && total > 0 ? min(total, knownDuration) : knownDuration
         } else if total.isFinite, total > 0 {
@@ -605,8 +582,12 @@ final class Player {
 
     /// Terminó, pero faltaba bastante según la duración de YouTube.
     private func endedEarly() -> Bool {
-        let t = realTime(player.currentTime().seconds)
-        return knownDuration > 0 && t.isFinite && t < knownDuration - 5
+        let t = player.currentTime().seconds
+        // Con AAC suelto, tras un salto el reloj puede quedar corrido hasta
+        // un 5 %: más margen para no recargar el final de balde.
+        let aac = currentVideo.flatMap { AudioLoader.aacSeconds($0) } != nil
+        let margin = aac ? max(5, knownDuration * 0.05) : 5
+        return knownDuration > 0 && t.isFinite && t < knownDuration - margin
     }
 
     /// Vuelve a cargar la canción actual desde el segundo en que iba (con
@@ -633,7 +614,7 @@ final class Player {
         recoveries += 1
         recovering = true
         AudioLog.write("recargar (vez \(recoveries))")
-        let t = realTime(player.currentTime().seconds)
+        let t = player.currentTime().seconds
         let at = t.isFinite && t > 0 ? t : position
         load(index, at: max(0, at - 1))
     }
@@ -708,7 +689,7 @@ final class Player {
             updateNowPlaying()
             saveQueue()
         }
-        let t = time.seconds.isFinite ? realTime(time.seconds) : 0
+        let t = time.seconds.isFinite ? time.seconds : 0
         crossfadeStep(at: t)
         if let out = outgoing {
             let x = fadeLevel
@@ -770,7 +751,6 @@ final class Player {
         loudnessDb = nil
         duration = Double(queue[i].song?.durationMs ?? 0) / 1000
         knownDuration = 0
-        timeShift = 0
         prefetchTask?.cancel()
         player.volume = 0
         start(video: video, item: queue[i], prepared: item)
