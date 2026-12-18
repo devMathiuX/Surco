@@ -5,7 +5,12 @@ import SwiftUI
 struct SearchView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.palette) private var p
+    /// Sube cada vez que se toca la pestaña Buscar (o el buscador de Inicio).
+    var focusRequest = 0
     @State private var query = ""
+    /// El campo de búsqueda activo (con el cursor y el teclado abiertos).
+    @State private var searchActive = false
+    @State private var fieldFocused = false
     @State private var results: [Video] = []
     @State private var artists: [Artist] = []
     @State private var suggestions: [String] = []
@@ -70,9 +75,25 @@ struct SearchView: View {
                 }
             }
             .navigationTitle(tr("nav_search"))
-            .searchable(text: $query, prompt: tr("search_hint"))
+            // Siempre arriba y a la vista: con la ubicación automática se
+            // escondía al bajar la lista y en iOS 26 se iba abajo, debajo del
+            // reproductor chico.
+            .searchable(text: $query, isPresented: $searchActive,
+                        placement: .navigationBarDrawer(displayMode: .always),
+                        prompt: tr("search_hint"))
+            .searchFieldFocus($fieldFocused)
             .onSubmit(of: .search) { hideKeyboard() }
             .task(id: query) { await live() }
+        }
+        // Tocar Buscar selecciona el campo y abre el teclado, como en Android.
+        .onChange(of: focusRequest, initial: true) {
+            guard focusRequest > 0 else { return }
+            Task {
+                // La primera vez la barra recién se arma: darle un instante.
+                try? await Task.sleep(for: .milliseconds(150))
+                searchActive = true
+                fieldFocused = true
+            }
         }
         .task {
             if model.env["SURCO_SCREEN"] == "search", let q = model.env["SURCO_QUERY"], results.isEmpty {
@@ -241,4 +262,29 @@ func compact(_ n: UInt64) -> String {
     if d >= 1_000_000 { return String(format: "%.1f M", d / 1_000_000) }
     if d >= 1_000 { return String(format: "%.0f K", d / 1_000) }
     return "\(n)"
+}
+
+private extension View {
+    /// Foco directo en el campo de búsqueda (iOS 18+); en iOS 17 alcanza con
+    /// activar el buscador.
+    @ViewBuilder
+    func searchFieldFocus(_ focused: Binding<Bool>) -> some View {
+        if #available(iOS 18.0, *) {
+            modifier(SearchFocus(focused: focused))
+        } else {
+            self
+        }
+    }
+}
+
+@available(iOS 18.0, *)
+private struct SearchFocus: ViewModifier {
+    @Binding var focused: Bool
+    @FocusState private var state: Bool
+
+    func body(content: Content) -> some View {
+        content
+            .searchFocused($state)
+            .onChange(of: focused) { if focused { state = true; focused = false } }
+    }
 }
