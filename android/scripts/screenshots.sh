@@ -47,3 +47,18 @@ shot dark-inicio 8 --es surco_theme dark
 # Reproductor grande con el menú ⋯ de la canción que suena.
 shot dark-reproductor-menu 15 --es surco_theme dark --es surco_screen player
 shot glass-reproductor-menu 15 --es surco_theme glass --es surco_screen player
+# Cola con portadas y "mover canciones a mano" en la playlist.
+shot dark-cola 15 --es surco_theme dark --es surco_screen queue
+shot glass-cola 15 --es surco_theme glass --es surco_screen queue
+shot dark-mover 20 --es surco_theme dark --es surco_screen reorder
+# Arrastrar en la cola: dejar presionada la segunda canción y bajarla.
+shot dark-cola-antes 15 --es surco_theme dark --es surco_screen queue
+adb shell input motionevent DOWN 540 514
+sleep 1.2
+for y in 600 700 800 900 1000 1100; do adb shell input motionevent MOVE 540 $y; done
+sleep 0.5
+adb exec-out screencap -p > "$OUT/dark-cola-arrastrando.png"
+adb shell input motionevent UP 540 1100
+sleep 2
+adb exec-out screencap -p > "$OUT/dark-cola-despues.png"
+echo "Capturas: arrastrar en la cola"

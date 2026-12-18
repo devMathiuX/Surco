@@ -2,6 +2,10 @@ package io.github.devmathiux.surco.ui
 
 import android.content.Intent
 import androidx.compose.foundation.background
+import sh.calvin.reorderable.ReorderableItem
+import androidx.compose.ui.draw.alpha
+import androidx.compose.material.icons.filled.DragHandle
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -19,7 +23,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -32,8 +35,6 @@ import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.automirrored.filled.Sort
-import androidx.compose.material.icons.filled.KeyboardArrowDown
-import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.LibraryMusic
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
@@ -312,8 +313,8 @@ private fun PlaylistScreen(vm: SurcoViewModel, player: PlayerConnection, id: Str
     var renaming by remember { mutableStateOf(false) }
     var deleting by remember { mutableStateOf(false) }
     var sorting by remember { mutableStateOf(false) }
-    // Modo "mover canciones a mano": flechas en cada fila.
-    var reordering by remember(id) { mutableStateOf(false) }
+    // Modo "mover canciones a mano": se arrastran (como en el iPhone).
+    var reordering by remember(id) { mutableStateOf(vm.demoReorder) }
     // Lo que se busca dentro de la playlist (como en la PC). Se vacía al
     // cambiar de playlist.
     var query by remember(id) { mutableStateOf("") }
@@ -333,7 +334,9 @@ private fun PlaylistScreen(vm: SurcoViewModel, player: PlayerConnection, id: Str
         if (query.isBlank()) detail.songs.indices.toList()
         else filterSongs(detail.songs, query).map { it.toInt() }
     }
-    LazyColumn(contentPadding = PaddingValues(bottom = 8.dp)) {
+    val listState = rememberLazyListState()
+    val drag = rememberReorder(listState, detail, detail.songs.size) { from, to -> vm.moveInPlaylist(detail.id, from, to) }
+    LazyColumn(state = listState, contentPadding = PaddingValues(bottom = 8.dp)) {
         item {
             Header(detail.name, onBack = { vm.back() }) {
                 if (reordering) {
@@ -420,20 +423,24 @@ private fun PlaylistScreen(vm: SurcoViewModel, player: PlayerConnection, id: Str
             }
         }
         if (reordering) {
-            itemsIndexed(detail.songs, key = { i, s -> "move-$i-${s.spotifyId ?: s.title}" }) { i, song ->
-                Row(
-                    Modifier.fillMaxWidth().padding(start = 20.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(Modifier.weight(1f)) {
-                        Text(song.title, color = P.text, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text(song.artists.joinToString(", "), color = P.textSecondary, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
-                    IconButton(onClick = { vm.moveInPlaylist(detail.id, i, i - 1) }, enabled = i > 0) {
-                        Icon(Icons.Filled.KeyboardArrowUp, stringResource(R.string.move_up), tint = if (i > 0) P.text else P.textSecondary)
-                    }
-                    IconButton(onClick = { vm.moveInPlaylist(detail.id, i, i + 1) }, enabled = i < detail.songs.size - 1) {
-                        Icon(Icons.Filled.KeyboardArrowDown, stringResource(R.string.move_down), tint = if (i < detail.songs.size - 1) P.text else P.textSecondary)
+            // Como en el iPhone: portada, y se mueve dejando presionada la
+            // canción (o arrastrando la manija).
+            items(drag.order(), key = { Reorder.key(it) }) { i ->
+                val song = detail.songs[i]
+                ReorderableItem(drag.lazy, key = Reorder.key(i)) { dragging ->
+                    DragRow(
+                        title = song.title,
+                        subtitle = song.artists.joinToString(", "),
+                        cover = videoCover(detail.videos.getOrNull(i)),
+                        dragging = dragging,
+                        modifier = dragOnLongPress(drag, i),
+                    ) {
+                        Icon(
+                            Icons.Filled.DragHandle,
+                            stringResource(R.string.sort_manual),
+                            tint = P.textSecondary,
+                            modifier = dragHandle(drag, i).padding(12.dp),
+                        )
                     }
                 }
             }
@@ -578,23 +585,85 @@ private fun QueueScreen(vm: SurcoViewModel, player: PlayerConnection) {
             Text(stringResource(R.string.queue_empty), Modifier.padding(20.dp), color = P.textSecondary)
             return
         }
-        LazyColumn {
-            itemsIndexed(queue, key = { _, e -> "${e.index}-${e.mediaId}" }) { i, e ->
+        val listState = rememberLazyListState()
+        val drag = rememberReorder(listState, queue, queue.size) { from, to -> player.move(from, to) }
+        // Como en el iPhone: portadas, lo que ya sonó más tenue, y se ordena
+        // dejando presionada una canción.
+        LazyColumn(state = listState) {
+            item(key = "queue-hint") {
+                Text(
+                    stringResource(R.string.drag_hint),
+                    Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
+                    color = P.textSecondary,
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
+            items(drag.order(), key = { Reorder.key(it) }) { i ->
+                val e = queue[i]
                 val current = i == player.now.index
-                Row(
-                    Modifier.fillMaxWidth().clickable { player.jumpTo(i) }.padding(start = 20.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(Modifier.weight(1f)) {
-                        Text(e.title, color = if (current) P.accent else P.text, fontWeight = if (current) FontWeight.SemiBold else FontWeight.Normal, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text(e.artist, color = P.textSecondary, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                ReorderableItem(drag.lazy, key = Reorder.key(i)) { dragging ->
+                    DragRow(
+                        title = e.title,
+                        subtitle = e.artist,
+                        cover = e.artwork ?: laterCover(vm, e.mediaId),
+                        dragging = dragging,
+                        current = current,
+                        faded = i < player.now.index,
+                        modifier = dragOnLongPress(drag, i).clickable { player.jumpTo(i) },
+                    ) {
+                        if (current) Equalizer(player.now.playing, modifier = Modifier.padding(horizontal = 8.dp))
+                        IconButton(onClick = { player.removeAt(i) }, enabled = !current) {
+                            Icon(Icons.Filled.Close, stringResource(R.string.remove), tint = if (current) Color.Transparent else P.textSecondary)
+                        }
                     }
-                    if (current) Equalizer(player.now.playing, modifier = Modifier.padding(horizontal = 8.dp))
-                    IconButton(onClick = { player.move(i, i - 1) }, enabled = i > 0) { Icon(Icons.Filled.KeyboardArrowUp, null, tint = P.textSecondary) }
-                    IconButton(onClick = { player.move(i, i + 1) }, enabled = i < queue.size - 1) { Icon(Icons.Filled.KeyboardArrowDown, null, tint = P.textSecondary) }
-                    IconButton(onClick = { player.removeAt(i) }, enabled = !current) { Icon(Icons.Filled.Close, stringResource(R.string.remove), tint = P.textSecondary) }
                 }
             }
         }
+    }
+}
+
+/**
+ * Portada de una canción de la cola cuyo video se supo después de ponerla a
+ * sonar (la playlist abierta se resuelve en segundo plano). El id es
+ * `playlist#posición#canción` (ver `toMediaItem`).
+ */
+private fun laterCover(vm: SurcoViewModel, mediaId: String): android.net.Uri? {
+    val parts = mediaId.split('#')
+    if (parts.size < 3) return null
+    val open = vm.openPlaylist?.takeIf { it.id == parts[0] } ?: return null
+    return videoCover(parts[1].toIntOrNull()?.let { open.videos.getOrNull(it) })
+}
+
+/** Fila de una lista que se ordena arrastrando (cola, mover canciones). */
+@Composable
+private fun DragRow(
+    title: String,
+    subtitle: String,
+    cover: android.net.Uri?,
+    dragging: Boolean,
+    modifier: Modifier,
+    current: Boolean = false,
+    faded: Boolean = false,
+    trailing: @Composable () -> Unit,
+) {
+    val shape = RoundedCornerShape(minOf(P.corner, 14.dp))
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 8.dp)
+            .clip(shape)
+            .background(if (dragging) P.raised else Color.Transparent)
+            .then(modifier)
+            .alpha(if (faded && !dragging) 0.5f else 1f)
+            .padding(start = 12.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Cover(cover, 44.dp, corner = if (P.radius == 0.dp) 0.dp else 8.dp)
+        if (!P.plain) Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(title, color = if (current) P.accent else P.text, fontWeight = if (current) FontWeight.SemiBold else FontWeight.Normal, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(subtitle, color = P.textSecondary, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        trailing()
     }
 }

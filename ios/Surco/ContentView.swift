@@ -8,6 +8,8 @@ struct ContentView: View {
     @Environment(AppModel.self) private var model
     @State private var tab = 0
     @State private var showPlayer = false
+    /// Sube cada vez que se toca Buscar: el buscador abre su campo y el teclado.
+    @State private var searchTaps = 0
 
     var body: some View {
         let p = model.palette
@@ -15,12 +17,16 @@ struct ContentView: View {
             if let error = model.startupError {
                 Text(error).foregroundStyle(.red).padding()
             } else if let player = model.player {
-                TabView(selection: $tab) {
-                    HomeView(openSearch: { tab = 1 })
+                TabView(selection: Binding(get: { tab }, set: { new in
+                    // También cuando ya se estaba en Buscar.
+                    if new == 1 { searchTaps += 1 }
+                    tab = new
+                })) {
+                    HomeView(openSearch: { tab = 1; searchTaps += 1 })
                         .overlay(alignment: .bottom) { MiniPlayer(player: player, open: $showPlayer) }
                         .tabItem { Label(tr("nav_home"), systemImage: "house.fill") }
                         .tag(0)
-                    SearchView()
+                    SearchView(focusRequest: searchTaps)
                         .overlay(alignment: .bottom) { MiniPlayer(player: player, open: $showPlayer) }
                         .tabItem { Label(tr("nav_search"), systemImage: "magnifyingglass") }
                         .tag(1)

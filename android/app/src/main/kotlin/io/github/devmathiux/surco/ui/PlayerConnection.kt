@@ -48,7 +48,7 @@ data class NowPlaying(
 )
 
 /** Un elemento de la cola tal como se muestra. */
-data class QueueEntry(val index: Int, val title: String, val artist: String, val mediaId: String)
+data class QueueEntry(val index: Int, val title: String, val artist: String, val mediaId: String, val artwork: android.net.Uri? = null)
 
 /** Fuentes que no son playlists (se muestran traducidas). */
 const val FROM_RADIO = "\u0000radio"
@@ -183,7 +183,7 @@ class PlayerConnection {
     private fun refreshQueue(p: Player) {
         queue = (0 until p.mediaItemCount).map { i ->
             val item = p.getMediaItemAt(i)
-            QueueEntry(i, item.mediaMetadata.title?.toString().orEmpty(), item.mediaMetadata.artist?.toString().orEmpty(), item.mediaId)
+            QueueEntry(i, item.mediaMetadata.title?.toString().orEmpty(), item.mediaMetadata.artist?.toString().orEmpty(), item.mediaId, item.mediaMetadata.artworkUri)
         }
     }
 
