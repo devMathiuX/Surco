@@ -33,38 +33,6 @@ shot() {
   echo "Captura: $OUT/$name.png"
 }
 
-# EXPERIMENTO (temporal): cuánto tarda AVPlayer en arrancar con cada variante.
-command -v ffmpeg >/dev/null || brew install ffmpeg
-EXP=$OUT/exp
-mkdir -p "$EXP"
-ffmpeg -loglevel error -y -f lavfi -i "sine=frequency=440:duration=200" -ac 2 -ar 44100 \
-  -c:a aac -b:a 128k -movflags +dash+global_sidx -frag_duration 10000000 -f mp4 "$EXP/fake.m4a"
-python3 ios/scripts/exp/variants.py "$EXP/fake.m4a" "$EXP"
-ffmpeg -loglevel error -y -i "$EXP/fake.m4a" -c copy -f adts "$EXP/fake.aac"
-ffmpeg -loglevel error -y -i "$EXP/fake.m4a" -c copy -movflags +faststart "$EXP/fake-normal.m4a"
-DOCS=$(xcrun simctl get_app_container "$DEVICE" "$BUNDLE" data)/Documents
-mkdir -p "$DOCS"
-cp "$EXP"/fake* "$DOCS/"
-exp_test() {
-  name=$1; file=$2; shift 2
-  xcrun simctl terminate "$DEVICE" "$BUNDLE" 2>/dev/null || true
-  rm -f "$DOCS/audio-log.txt"
-  env SIMCTL_CHILD_SURCO_LANG=es SIMCTL_CHILD_SURCO_SCREEN=player SIMCTL_CHILD_SURCO_QUERY="cerati" \
-    SIMCTL_CHILD_SURCO_FAKE_AUDIO=$file SIMCTL_CHILD_SURCO_FAKE_SPEED=150 "$@" \
-    xcrun simctl launch "$DEVICE" "$BUNDLE"
-  sleep 40
-  xcrun simctl io "$DEVICE" screenshot "$EXP/$name.png"
-  cp "$DOCS/audio-log.txt" "$EXP/$name-log.txt" || true
-  echo "== $name"; grep -E "cargar|pedido|item " "$EXP/$name-log.txt" | head -12 || true
-}
-exp_test base fake.m4a
-exp_test normal fake-normal.m4a
-exp_test mehd fake-mehd.m4a
-exp_test mfra fake-mfra.m4a
-exp_test ambos fake-ambos.m4a
-exp_test adts fake.aac SIMCTL_CHILD_SURCO_FAKE_TYPE=public.aac-audio
-exit 0
-
 # Sin internet: la app sin red (un proxy que no existe corta todo lo que
 # sale del núcleo). Van primero, con la biblioteca vacía, y se sacan varias
 # capturas seguidas porque los avisos se van solos a los pocos segundos.
@@ -116,20 +84,25 @@ WAIT=6 shot 09-brutal-en SIMCTL_CHILD_SURCO_SCREEN=library SIMCTL_CHILD_SURCO_TH
 # fragmentado igual a los de YouTube (pedazos de 10 s, 128 kb/s, 200 s) por
 # el mismo camino (AVAssetResourceLoader en pedazos). Suena 100 s y deja
 # capturas y el registro (audio-log*.txt) para ver que pasa del minuto.
+# El núcleo le pasa a AVPlayer el audio como AAC suelto (ADTS): la prueba
+# usa el mismo m4a pasado a AAC con ffmpeg (sale igual byte a byte), y una
+# con el m4a tal cual (cuando no se puede pasar a AAC).
 command -v ffmpeg >/dev/null || brew install ffmpeg
 FAKE=$OUT/../fake-audio.m4a
 ffmpeg -loglevel error -y -f lavfi -i "sine=frequency=440:duration=200" -ac 2 -ar 44100 \
   -c:a aac -b:a 128k -movflags +dash+global_sidx -frag_duration 10000000 -f mp4 "$FAKE"
+ffmpeg -loglevel error -y -i "$FAKE" -c copy -f adts "$OUT/../fake-audio.aac"
 DOCS=$(xcrun simctl get_app_container "$DEVICE" "$BUNDLE" data)/Documents
 mkdir -p "$DOCS"
 cp "$FAKE" "$DOCS/fake-audio.m4a"
+cp "$OUT/../fake-audio.aac" "$DOCS/fake-audio.aac"
 audio_test() {
   name=$1
   shift
   xcrun simctl terminate "$DEVICE" "$BUNDLE" 2>/dev/null || true
   rm -f "$DOCS/audio-log.txt"
   env SIMCTL_CHILD_SURCO_LANG=es SIMCTL_CHILD_SURCO_SCREEN=player SIMCTL_CHILD_SURCO_QUERY="cerati" \
-    SIMCTL_CHILD_SURCO_FAKE_AUDIO=fake-audio.m4a "$@" \
+    SIMCTL_CHILD_SURCO_FAKE_AUDIO=fake-audio.aac SIMCTL_CHILD_SURCO_FAKE_SECONDS=200.02 "$@" \
     xcrun simctl launch "$DEVICE" "$BUNDLE"
   for i in 1 2 3 4 5 6 7 8 9 10; do
     sleep 10
@@ -141,3 +114,9 @@ audio_test() {
 audio_test 10-audio
 audio_test 10b-audio-transicion SIMCTL_CHILD_SURCO_CROSSFADE=6
 audio_test 10c-audio-lento SIMCTL_CHILD_SURCO_FAKE_SPEED=150
+audio_test 10d-audio-salto SIMCTL_CHILD_SURCO_SEEK=150 SIMCTL_CHILD_SURCO_FAKE_SPEED=60
+audio_test 10e-audio-m4a-lento SIMCTL_CHILD_SURCO_FAKE_AUDIO=fake-audio.m4a SIMCTL_CHILD_SURCO_FAKE_SPEED=150
+# Cuánto tardó en sonar cada prueba (de "cargar" a que el ítem quedó listo).
+for f in "$OUT"/10*-log.txt; do
+  echo "$(basename "$f"): $(grep -m1 -E 'item .* estado=1' "$f" | awk '{print $2}') s hasta sonar"
+done

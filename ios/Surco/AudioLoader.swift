@@ -6,6 +6,11 @@ import AVFoundation
 /// hasta 1 MiB que baja `Core.readAudio`: así la descarga usa la misma IP
 /// (IPv4) y el mismo `User-Agent` que pidieron la URL, YouTube no limita la
 /// velocidad (como con un rango abierto) y una URL vencida se renueva sola.
+///
+/// El núcleo entrega el audio como AAC suelto (ADTS, `audio/aac`) en vez del
+/// m4a de YouTube: con el m4a AVPlayer no arrancaba hasta tenerlo entero.
+/// Con AAC suelto AVPlayer solo estima la duración, así que se anota la
+/// exacta (`aacSeconds`) para que el reproductor corrija los saltos.
 final class AudioLoader: NSObject, AVAssetResourceLoaderDelegate {
     static let scheme = "surco-audio"
     /// 1 MiB: unos 60 s de audio a 128 kb/s.
@@ -18,6 +23,27 @@ final class AudioLoader: NSObject, AVAssetResourceLoaderDelegate {
     /// Último error al bajar audio, para mostrarlo (AVPlayer lo cambia por
     /// "The operation could not be completed").
     nonisolated(unsafe) static var lastError: String?
+    private static let aacLock = NSLock()
+    nonisolated(unsafe) private static var aac: [String: Double] = [:]
+
+    /// Duración exacta de un video que suena como AAC suelto (nil si es m4a
+    /// o todavía no se sabe).
+    static func aacSeconds(_ video: String) -> Double? {
+        aacLock.withLock { aac[video] }
+    }
+
+    static func note(_ video: String, mime: String, seconds: Double) {
+        guard mime == "audio/aac", seconds > 0 else { return }
+        aacLock.withLock {
+            if aac.count > 50 { aac.removeAll() }
+            aac[video] = seconds
+        }
+    }
+
+    /// Tipo de archivo para AVPlayer según el MIME del núcleo.
+    static func contentType(_ mime: String) -> String {
+        mime == "audio/aac" ? "public.aac-audio" : "public.mpeg-4-audio"
+    }
     private let core: Core
     /// Pedidos en curso (solo se tocan desde `queue`).
     private var tasks: [ObjectIdentifier: Task<Void, Never>] = [:]
@@ -27,8 +53,8 @@ final class AudioLoader: NSObject, AVAssetResourceLoaderDelegate {
     }
 
     /// Pruebas del CI (YouTube no le da audio): `SURCO_FAKE_AUDIO=<archivo>`
-    /// (en Documents) sirve ese m4a para cualquier video, por los mismos
-    /// pedazos que el audio de verdad.
+    /// (en Documents) sirve ese m4a (o .aac, de `SURCO_FAKE_SECONDS` s) para
+    /// cualquier video, por los mismos pedazos que el audio de verdad.
     static let fake: Data? = ProcessInfo.processInfo.environment["SURCO_FAKE_AUDIO"].flatMap {
         let dir = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
         return try? Data(contentsOf: dir.appendingPathComponent($0))
@@ -37,13 +63,20 @@ final class AudioLoader: NSObject, AVAssetResourceLoaderDelegate {
     /// Un pedazo del audio: del núcleo (YouTube) o del archivo de prueba.
     static func read(_ core: Core, video: String, start: UInt64, length: UInt64) async throws -> AudioChunk {
         if let fake {
-            // Como la red de un teléfono: 200 ms de espera y `SURCO_FAKE_SPEED`
-            // KB/s (700 si no se dice).
-            let speed = ProcessInfo.processInfo.environment["SURCO_FAKE_SPEED"].flatMap(Double.init) ?? 700
-            try await Task.sleep(for: .seconds(0.2 + Double(length) / 1024 / speed))
+            // Como la red de un teléfono: 200 ms de espera al empezar y
+            // `SURCO_FAKE_SPEED` KB/s (700 si no se dice), en pedazos de a lo
+            // sumo 64 KiB como los del núcleo.
+            let env = ProcessInfo.processInfo.environment
+            let speed = env["SURCO_FAKE_SPEED"].flatMap(Double.init) ?? 700
+            let length = min(length, 64 << 10)
+            try await Task.sleep(for: .seconds((start == 0 ? 0.2 : 0) + Double(length) / 1024 / speed))
             let total = UInt64(fake.count)
             let from = Int(min(start, total)), to = Int(min(start + length, total))
-            return AudioChunk(data: fake.subdata(in: from..<to), total: total, mime: "audio/mp4")
+            let aac = env["SURCO_FAKE_AUDIO"]?.hasSuffix(".aac") == true
+            return AudioChunk(
+                data: fake.subdata(in: from..<to), total: total, mime: aac ? "audio/aac" : "audio/mp4",
+                seconds: env["SURCO_FAKE_SECONDS"].flatMap(Double.init) ?? 0
+            )
         }
         return try await core.readAudio(videoId: video, start: start, length: length)
     }
@@ -99,20 +132,20 @@ final class AudioLoader: NSObject, AVAssetResourceLoaderDelegate {
     ) async throws {
         var first: AudioChunk?
         if let info = request.contentInformationRequest {
-            let total: UInt64
-            if let known = await AudioPrefetch.shared.total(video) {
+            let known: AudioChunk
+            if let saved = await AudioPrefetch.shared.info(video) {
                 // Ya se bajó por adelantado: arranca sin esperar a la red.
-                total = known
+                known = saved
             } else {
                 let start = UInt64(max(request.dataRequest?.requestedOffset ?? 0, 0))
-                let piece = try await read(
+                known = try await read(
                     core, video: video, start: start, length: start == 0 ? firstChunk : chunk
                 )
-                total = piece.total
-                first = piece
+                first = known
             }
-            info.contentType = ProcessInfo.processInfo.environment["SURCO_FAKE_TYPE"] ?? "public.mpeg-4-audio"
-            info.contentLength = Int64(total)
+            note(video, mime: known.mime, seconds: known.seconds)
+            info.contentType = contentType(known.mime)
+            info.contentLength = Int64(known.total)
             info.isByteRangeAccessSupported = true
         }
         guard let data = request.dataRequest else { return }
@@ -158,6 +191,8 @@ actor AudioPrefetch {
 
     private struct Entry {
         var total: UInt64
+        var mime: String
+        var seconds: Double
         var data = Data()
     }
 
@@ -166,8 +201,11 @@ actor AudioPrefetch {
     private var order: [String] = []
     private var tasks: [String: Task<Void, Never>] = [:]
 
-    /// Largo total del audio, si ya se empezó a bajar.
-    func total(_ video: String) -> UInt64? { entries[video]?.total }
+    /// Largo total, tipo y duración del audio (sin datos), si ya se empezó
+    /// a bajar.
+    func info(_ video: String) -> AudioChunk? {
+        entries[video].map { AudioChunk(data: Data(), total: $0.total, mime: $0.mime, seconds: $0.seconds) }
+    }
 
     /// Lo que haya guardado desde `offset` (a lo sumo `length` bytes).
     func chunk(_ video: String, offset: UInt64, length: UInt64) -> AudioChunk? {
@@ -175,7 +213,7 @@ actor AudioPrefetch {
         touch(video)
         let end = min(UInt64(entry.data.count), offset + length)
         let bytes = entry.data.subdata(in: Int(offset)..<Int(end))
-        return AudioChunk(data: bytes, total: entry.total, mime: "audio/mp4")
+        return AudioChunk(data: bytes, total: entry.total, mime: entry.mime, seconds: entry.seconds)
     }
 
     /// Empieza a bajar un video (si no estaba ya).
@@ -196,7 +234,7 @@ actor AudioPrefetch {
             guard let piece = try? await AudioLoader.read(
                 core, video: video, start: offset, length: AudioLoader.chunk
             ), !piece.data.isEmpty else { return }
-            var entry = entries[video] ?? Entry(total: piece.total)
+            var entry = entries[video] ?? Entry(total: piece.total, mime: piece.mime, seconds: piece.seconds)
             guard UInt64(entry.data.count) == offset else { return }
             entry.data.append(piece.data)
             entries[video] = entry

@@ -20,6 +20,7 @@ use surco_resolver::{cache_key, BoxFuture, Candidate, Match, Resolver, Searcher}
 use surco_storage::Store;
 
 mod account;
+mod adts;
 mod audio;
 mod library;
 mod recs;
@@ -381,8 +382,11 @@ pub struct AudioChunk {
     pub data: Vec<u8>,
     /// Largo total del archivo en bytes.
     pub total: u64,
-    /// Tipo MIME del contenedor (`audio/mp4`).
+    /// Tipo MIME: `audio/aac` (AAC suelto, ADTS) o `audio/mp4`.
     pub mime: String,
+    /// Duración exacta en segundos, o 0 si no se sabe. Con `audio/aac`
+    /// AVPlayer solo la estima (y se equivoca hasta un 5 %).
+    pub seconds: f64,
 }
 
 fn candidate_of(r: surco_provider::SearchResult) -> Candidate {
@@ -1127,6 +1131,44 @@ mod tests {
 #[allow(clippy::unwrap_used)]
 mod live {
     use super::*;
+
+    /// El audio llega como AAC (ADTS) y el primer pedazo antes que el resto.
+    #[tokio::test(flavor = "multi_thread")]
+    #[ignore = "usa la red"]
+    async fn audio_as_aac() {
+        let dir = std::env::temp_dir().join(format!("surco-mobile-aac-{}", std::process::id()));
+        let core = Core::new(dir.to_string_lossy().into_owned()).unwrap();
+        let t = std::time::Instant::now();
+        let first = core
+            .clone()
+            .read_audio("dQw4w9WgXcQ".into(), 0, 1 << 18)
+            .await
+            .unwrap();
+        println!(
+            "primer pedazo: {} bytes en {:?}",
+            first.data.len(),
+            t.elapsed()
+        );
+        assert_eq!(first.mime, "audio/aac");
+        assert_eq!(&first.data[..2], &[0xff, 0xf1]);
+        let mut offset = first.data.len() as u64;
+        while offset < first.total {
+            let piece = core
+                .clone()
+                .read_audio("dQw4w9WgXcQ".into(), offset, 1 << 20)
+                .await
+                .unwrap();
+            assert!(!piece.data.is_empty());
+            offset += piece.data.len() as u64;
+        }
+        println!(
+            "entero: {} bytes en {:?}, {} s",
+            first.total,
+            t.elapsed(),
+            first.seconds
+        );
+        assert!((first.seconds - 213.0).abs() < 1.0);
+    }
 
     #[tokio::test(flavor = "multi_thread")]
     #[ignore = "usa la red"]
