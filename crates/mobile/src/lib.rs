@@ -20,6 +20,7 @@ use surco_resolver::{cache_key, BoxFuture, Candidate, Match, Resolver, Searcher}
 use surco_storage::Store;
 
 mod account;
+mod audio;
 mod library;
 mod recs;
 mod share;
@@ -53,6 +54,24 @@ const MAX_MIX: u32 = 50;
 /// Tope para bajar un pedazo de audio (1 MiB): con mala señal tarda, pero
 /// una conexión colgada no puede dejar la canción parada para siempre.
 const READ_AUDIO_TIMEOUT: Duration = Duration::from_secs(30);
+
+/// Por qué IP sale un pedido de audio.
+#[derive(Debug, Clone, Copy)]
+enum Family {
+    /// Solo IPv4, como yt-dlp `--force-ipv4`.
+    V4,
+    /// La que elija el sistema (IPv6 si hay).
+    Any,
+}
+
+/// Caminos para pedir y bajar el audio, en orden: si YouTube corta la URL
+/// (403) por uno, se prueba el siguiente.
+const ROUTES: [(innertube::PlayerClient, Family); 4] = [
+    (innertube::PlayerClient::VisionOs, Family::V4),
+    (innertube::PlayerClient::VisionOs, Family::Any),
+    (innertube::PlayerClient::IosProducer, Family::V4),
+    (innertube::PlayerClient::IosProducer, Family::Any),
+];
 
 /// Errores que ve Kotlin (como excepción con el mensaje).
 #[derive(Debug, thiserror::Error, uniffi::Error)]
@@ -407,7 +426,15 @@ pub struct Core {
     http: reqwest::Client,
     /// Cliente por IPv4 para pedir la URL del audio (queda atada a la IP).
     stream_http: HttpClient,
-    urls: Mutex<HashMap<String, (StreamInfo, Instant)>>,
+    /// Cliente sin forzar IPv4 (plan B del audio: con datos móviles la IPv4
+    /// puede salir por direcciones distintas y YouTube corta la URL).
+    any_http: HttpClient,
+    /// URL de cada video y el camino ([`ROUTES`]) por el que se pidió.
+    urls: Mutex<HashMap<String, (StreamInfo, Instant, usize)>>,
+    /// Camino con el que arranca cada video: el último que anduvo.
+    route: std::sync::atomic::AtomicUsize,
+    /// Audios que se están bajando o ya se bajaron (ver [`audio`]).
+    downloads: audio::Downloads,
     /// Un candado por video: pedidos simultáneos de la misma URL (AVPlayer
     /// pide varios rangos a la vez) esperan al primero en vez de repetirlo.
     fetching: Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
@@ -432,16 +459,74 @@ impl Core {
         self.dir.join(DB_FILE)
     }
 
-    fn cached_url(&self, video: &str) -> Option<StreamInfo> {
+    fn cached_url(&self, video: &str) -> Option<(StreamInfo, usize)> {
         self.cached_url_since(video, None)
     }
 
-    /// La URL guardada, si no venció y (con `since`) es de después de ese momento.
-    fn cached_url_since(&self, video: &str, since: Option<Instant>) -> Option<StreamInfo> {
+    /// La URL guardada (y su camino), si no venció y (con `since`) es de
+    /// después de ese momento.
+    fn cached_url_since(&self, video: &str, since: Option<Instant>) -> Option<(StreamInfo, usize)> {
         let urls = self.urls.lock().ok()?;
-        let (info, at) = urls.get(video)?;
+        let (info, at, route) = urls.get(video)?;
         let fresh = since.is_none_or(|t| *at >= t);
-        (fresh && at.elapsed() < STREAM_URL_TTL).then(|| info.clone())
+        (fresh && at.elapsed() < STREAM_URL_TTL).then(|| (info.clone(), *route))
+    }
+
+    /// La URL del audio y el camino por el que salió. Con `refresh` pide una
+    /// nueva por el camino `route`; si no, sirve la guardada.
+    async fn stream_by(
+        &self,
+        video_id: &str,
+        refresh: bool,
+        route: usize,
+    ) -> Result<(StreamInfo, usize)> {
+        if !refresh {
+            if let Some(found) = self.cached_url(video_id) {
+                return Ok(found);
+            }
+        }
+        let asked = Instant::now();
+        let lock = self
+            .fetching
+            .lock()
+            .map(|mut m| m.entry(video_id.to_owned()).or_default().clone())
+            .unwrap_or_default();
+        let _guard = lock.lock().await;
+        // Mientras se esperaba, otro pedido pudo haber traído una URL nueva.
+        if let Some(found) = self.cached_url_since(video_id, refresh.then_some(asked)) {
+            return Ok(found);
+        }
+        let route = route % ROUTES.len();
+        let info = if self.youtube.is_age_gated(video_id) {
+            self.logged_stream(video_id).await?
+        } else {
+            let http = self.route_http(route);
+            match innertube::player_as(http, video_id, ROUTES[route].0).await {
+                Err(surco_provider::Error::AgeRestricted(reason)) => {
+                    self.youtube.mark_age_gated(video_id, &reason);
+                    self.logged_stream(video_id).await?
+                }
+                other => other?,
+            }
+        };
+        // Con cuenta la URL sale siempre por IPv4 (ver `logged_stream`).
+        let route = if self.youtube.is_age_gated(video_id) {
+            0
+        } else {
+            route
+        };
+        if let Ok(mut urls) = self.urls.lock() {
+            urls.insert(video_id.to_owned(), (info.clone(), Instant::now(), route));
+        }
+        Ok((info, route))
+    }
+
+    /// Cliente HTTP de un camino: la URL y la descarga salen por el mismo.
+    fn route_http(&self, route: usize) -> &HttpClient {
+        match ROUTES[route % ROUTES.len()].1 {
+            Family::V4 => &self.stream_http,
+            Family::Any => &self.any_http,
+        }
     }
 
     /// La playlist con los videos ya elegidos de sus canciones.
@@ -553,7 +638,10 @@ impl Core {
                 .build()
                 .unwrap_or_default(),
             stream_http: surco_provider::stream_client(),
+            any_http: HttpClient::new(),
             urls: Mutex::new(HashMap::new()),
+            route: std::sync::atomic::AtomicUsize::new(0),
+            downloads: audio::Downloads::default(),
             fetching: Mutex::new(HashMap::new()),
             youtube: youtube::Youtube::default(),
         }))
@@ -775,36 +863,8 @@ impl Core {
     /// URL del audio de un video. Con `refresh` pide una nueva aunque haya
     /// una guardada (por ejemplo, después de un 403).
     pub async fn stream(&self, video_id: String, refresh: bool) -> Result<Stream> {
-        if !refresh {
-            if let Some(info) = self.cached_url(&video_id) {
-                return Ok(to_stream(info, STREAM_URL_TTL));
-            }
-        }
-        let asked = Instant::now();
-        let lock = self
-            .fetching
-            .lock()
-            .map(|mut m| m.entry(video_id.clone()).or_default().clone())
-            .unwrap_or_default();
-        let _guard = lock.lock().await;
-        // Mientras se esperaba, otro pedido pudo haber traído una URL nueva.
-        if let Some(info) = self.cached_url_since(&video_id, refresh.then_some(asked)) {
-            return Ok(to_stream(info, STREAM_URL_TTL));
-        }
-        let info = if self.youtube.is_age_gated(&video_id) {
-            self.logged_stream(&video_id).await?
-        } else {
-            match innertube::player(&self.stream_http, &video_id).await {
-                Err(surco_provider::Error::AgeRestricted(reason)) => {
-                    self.youtube.mark_age_gated(&video_id, &reason);
-                    self.logged_stream(&video_id).await?
-                }
-                other => other?,
-            }
-        };
-        if let Ok(mut urls) = self.urls.lock() {
-            urls.insert(video_id, (info.clone(), Instant::now()));
-        }
+        let route = self.route.load(std::sync::atomic::Ordering::Relaxed);
+        let (info, _) = self.stream_by(&video_id, refresh, route).await?;
         Ok(to_stream(info, STREAM_URL_TTL))
     }
 
@@ -821,71 +881,15 @@ impl Core {
     /// Para iOS: AVPlayer pide el audio por acá (ver ios/Surco/AudioLoader.swift),
     /// así la descarga sale por IPv4 con el mismo cliente que pidió la URL
     /// (YouTube la ata a esa IP), con su `User-Agent`, y una URL vencida
-    /// (403) se renueva sola.
+    /// (403) se renueva sola. El audio se baja entero en un solo pedido
+    /// (ver [`audio`]) y los pedazos salen de lo ya bajado.
     pub async fn read_audio(
-        &self,
+        self: Arc<Self>,
         video_id: String,
         start: u64,
         length: u64,
     ) -> Result<AudioChunk> {
-        use reqwest::header::{CONTENT_RANGE, RANGE, USER_AGENT};
-        let end = start + length.max(1) - 1;
-        let mut refresh = false;
-        let mut last = SurcoError::Network("la URL del audio sigue dando 403".into());
-        for attempt in 0..4 {
-            if attempt > 0 && !refresh {
-                // Se cortó la conexión: un respiro antes de reintentar.
-                tokio::time::sleep(Duration::from_millis(500 * attempt)).await;
-            }
-            let stream = self.stream(video_id.clone(), refresh).await?;
-            refresh = false;
-            // Sin tope, una conexión que se cuelga deja a AVPlayer esperando
-            // para siempre (la canción se queda parada a mitad).
-            let mut request = self
-                .stream_http
-                .get(&stream.url)
-                .header(RANGE, format!("bytes={start}-{end}"))
-                .timeout(READ_AUDIO_TIMEOUT);
-            if let Some(agent) = &stream.user_agent {
-                request = request.header(USER_AGENT, agent);
-            }
-            let response = match request.send().await {
-                Ok(r) => r,
-                Err(e) => {
-                    last = SurcoError::Network(chain(&e));
-                    continue;
-                }
-            };
-            let status = response.status();
-            if status.as_u16() == 403 || status.as_u16() == 410 {
-                refresh = true;
-                continue;
-            }
-            if !status.is_success() {
-                return Err(SurcoError::Network(format!("YouTube contestó {status}")));
-            }
-            // "Content-Range: bytes 0-1048575/3456789" trae el largo total.
-            let total = response
-                .headers()
-                .get(CONTENT_RANGE)
-                .and_then(|v| v.to_str().ok())
-                .and_then(|v| v.rsplit('/').next())
-                .and_then(|v| v.parse::<u64>().ok())
-                .or_else(|| response.content_length().map(|l| start + l));
-            let data = match response.bytes().await {
-                Ok(d) => d.to_vec(),
-                Err(e) => {
-                    last = SurcoError::Network(chain(&e));
-                    continue;
-                }
-            };
-            return Ok(AudioChunk {
-                total: total.unwrap_or(start + data.len() as u64),
-                data,
-                mime: stream.mime,
-            });
-        }
-        Err(last)
+        audio::read(&self, &video_id, start, length).await
     }
 
     /// Anota en el historial que empezó a sonar una canción.
