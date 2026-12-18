@@ -111,7 +111,7 @@ final class AudioLoader: NSObject, AVAssetResourceLoaderDelegate {
                 total = piece.total
                 first = piece
             }
-            info.contentType = "public.mpeg-4-audio"
+            info.contentType = ProcessInfo.processInfo.environment["SURCO_FAKE_TYPE"] ?? "public.mpeg-4-audio"
             info.contentLength = Int64(total)
             info.isByteRangeAccessSupported = true
         }

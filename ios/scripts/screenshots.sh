@@ -33,6 +33,38 @@ shot() {
   echo "Captura: $OUT/$name.png"
 }
 
+# EXPERIMENTO (temporal): cuánto tarda AVPlayer en arrancar con cada variante.
+command -v ffmpeg >/dev/null || brew install ffmpeg
+EXP=$OUT/exp
+mkdir -p "$EXP"
+ffmpeg -loglevel error -y -f lavfi -i "sine=frequency=440:duration=200" -ac 2 -ar 44100 \
+  -c:a aac -b:a 128k -movflags +dash+global_sidx -frag_duration 10000000 -f mp4 "$EXP/fake.m4a"
+python3 ios/scripts/exp/variants.py "$EXP/fake.m4a" "$EXP"
+ffmpeg -loglevel error -y -i "$EXP/fake.m4a" -c copy -f adts "$EXP/fake.aac"
+ffmpeg -loglevel error -y -i "$EXP/fake.m4a" -c copy -movflags +faststart "$EXP/fake-normal.m4a"
+DOCS=$(xcrun simctl get_app_container "$DEVICE" "$BUNDLE" data)/Documents
+mkdir -p "$DOCS"
+cp "$EXP"/fake* "$DOCS/"
+exp_test() {
+  name=$1; file=$2; shift 2
+  xcrun simctl terminate "$DEVICE" "$BUNDLE" 2>/dev/null || true
+  rm -f "$DOCS/audio-log.txt"
+  env SIMCTL_CHILD_SURCO_LANG=es SIMCTL_CHILD_SURCO_SCREEN=player SIMCTL_CHILD_SURCO_QUERY="cerati" \
+    SIMCTL_CHILD_SURCO_FAKE_AUDIO=$file SIMCTL_CHILD_SURCO_FAKE_SPEED=150 "$@" \
+    xcrun simctl launch "$DEVICE" "$BUNDLE"
+  sleep 40
+  xcrun simctl io "$DEVICE" screenshot "$EXP/$name.png"
+  cp "$DOCS/audio-log.txt" "$EXP/$name-log.txt" || true
+  echo "== $name"; grep -E "cargar|pedido|item " "$EXP/$name-log.txt" | head -12 || true
+}
+exp_test base fake.m4a
+exp_test normal fake-normal.m4a
+exp_test mehd fake-mehd.m4a
+exp_test mfra fake-mfra.m4a
+exp_test ambos fake-ambos.m4a
+exp_test adts fake.aac SIMCTL_CHILD_SURCO_FAKE_TYPE=public.aac-audio
+exit 0
+
 # Sin internet: la app sin red (un proxy que no existe corta todo lo que
 # sale del núcleo). Van primero, con la biblioteca vacía, y se sacan varias
 # capturas seguidas porque los avisos se van solos a los pocos segundos.
