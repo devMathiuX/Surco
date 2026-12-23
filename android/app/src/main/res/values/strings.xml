@@ -226,4 +226,24 @@
     <string name="keep_copy">Guardar copia</string>
     <string name="kept_copy">Ahora es una copia tuya: ya no se actualiza y la podés editar.</string>
     <string name="followed_gone">«%1$s» se dejó de compartir: quedó como copia tuya y ya no se actualiza.</string>
+    <string name="downloads">Descargas</string>
+    <string name="download_offer">Escuchar sin conexión</string>
+    <string name="download_offer_hint">Descarga todas las canciones (unos %1$s)</string>
+    <string name="download_button">Descargar</string>
+    <string name="download_progress">Descargando %1$d de %2$d</string>
+    <string name="download_ready">Disponible sin conexión</string>
+    <string name="download_partial">Descargadas %1$d de %2$d</string>
+    <string name="download_retry_hint">Las demás no se pudieron descargar. Tocá para reintentar.</string>
+    <string name="download_wait_wifi">Esperando Wi-Fi</string>
+    <string name="download_wait_wifi_hint">Esperando Wi-Fi. Podés usar datos móviles desde Ajustes › Descargas.</string>
+    <string name="download_wait_network">Esperando conexión a internet</string>
+    <string name="download_wait_space">No queda espacio en el teléfono</string>
+    <string name="download_wait_blocked">YouTube frenó las descargas. Siguen solas en unos minutos.</string>
+    <string name="download_remove">Quitar la descarga</string>
+    <string name="download_remove_confirm">¿Quitar la descarga de «%1$s»? La playlist queda en tu biblioteca y se borra el audio de este teléfono.</string>
+    <string name="download_wifi_only">Descargar solo con Wi-Fi</string>
+    <string name="download_wifi_only_hint">Apagalo para descargar también con datos móviles.</string>
+    <string name="download_space">Espacio usado</string>
+    <string name="download_remove_all">Borrar todo</string>
+    <string name="download_remove_all_confirm">¿Borrar todas las canciones descargadas en este teléfono? Las playlists quedan en tu biblioteca.</string>
 </resources>

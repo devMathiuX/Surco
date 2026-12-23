@@ -14,6 +14,7 @@ import io.github.devmathiux.surco.core.PlaylistDetail
 import io.github.devmathiux.surco.core.PlaylistSummary
 import io.github.devmathiux.surco.core.Song
 import io.github.devmathiux.surco.core.Video
+import io.github.devmathiux.surco.playback.Downloads
 import androidx.compose.ui.graphics.toArgb
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CancellationException
@@ -368,6 +369,7 @@ class SurcoViewModel(private val app: Application) : AndroidViewModel(app) {
                 player.changeVideo(song, video.id)
                 notice = str(R.string.change_video_done)
                 (screen as? Screen.Playlist)?.let { loadPlaylist(it.id) }
+                syncDownloads()
             }.onFailure { notice = err(it) }
         }
     }
@@ -380,6 +382,7 @@ class SurcoViewModel(private val app: Application) : AndroidViewModel(app) {
                 player.changeVideo(song, video)
                 notice = str(R.string.change_video_done)
                 (screen as? Screen.Playlist)?.let { loadPlaylist(it.id) }
+                syncDownloads()
             }.onFailure { notice = err(it) }
         }
     }
@@ -416,8 +419,24 @@ class SurcoViewModel(private val app: Application) : AndroidViewModel(app) {
                 null
             }
             (screen as? Screen.Playlist)?.let { loadPlaylist(it.id) }
+            syncDownloads()
         }
     }
+
+    // ── Descargas (ver Downloads) ──
+
+    private fun downloads(block: () -> Unit) {
+        viewModelScope.launch(Dispatchers.IO) { block() }
+    }
+
+    /** Baja lo nuevo y borra lo que ya no está en las playlists descargadas. */
+    private fun syncDownloads() = downloads { Downloads.sync() }
+
+    fun download(id: String) = downloads { Downloads.pin(id) }
+    fun removeDownload(id: String) = downloads { Downloads.unpin(id) }
+    fun removeAllDownloads() = downloads { Downloads.unpinAll() }
+    fun retryDownloads() = downloads { Downloads.retry() }
+    fun toggleWifiOnly() = downloads { Downloads.changeWifiOnly(!Downloads.wifiOnly) }
 
     private fun loadPlaylist(id: String) {
         viewModelScope.launch {

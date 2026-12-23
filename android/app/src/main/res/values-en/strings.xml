@@ -226,4 +226,24 @@
     <string name="keep_copy">Save a copy</string>
     <string name="kept_copy">It\'s your copy now: it no longer updates and you can edit it.</string>
     <string name="followed_gone">“%1$s” isn\'t shared anymore: it stays as your copy and no longer updates.</string>
+    <string name="downloads">Downloads</string>
+    <string name="download_offer">Listen offline</string>
+    <string name="download_offer_hint">Downloads every song (about %1$s)</string>
+    <string name="download_button">Download</string>
+    <string name="download_progress">Downloading %1$d of %2$d</string>
+    <string name="download_ready">Available offline</string>
+    <string name="download_partial">Downloaded %1$d of %2$d</string>
+    <string name="download_retry_hint">The rest couldn\'t be downloaded. Tap to try again.</string>
+    <string name="download_wait_wifi">Waiting for Wi-Fi</string>
+    <string name="download_wait_wifi_hint">Waiting for Wi-Fi. You can allow mobile data in Settings › Downloads.</string>
+    <string name="download_wait_network">Waiting for an internet connection</string>
+    <string name="download_wait_space">No space left on the phone</string>
+    <string name="download_wait_blocked">YouTube paused the downloads. They\'ll resume in a few minutes.</string>
+    <string name="download_remove">Remove download</string>
+    <string name="download_remove_confirm">Remove the download of “%1$s”? The playlist stays in your library and its audio is deleted from this phone.</string>
+    <string name="download_wifi_only">Download on Wi-Fi only</string>
+    <string name="download_wifi_only_hint">Turn it off to download on mobile data too.</string>
+    <string name="download_space">Space used</string>
+    <string name="download_remove_all">Delete all</string>
+    <string name="download_remove_all_confirm">Delete every downloaded song from this phone? The playlists stay in your library.</string>
 </resources>

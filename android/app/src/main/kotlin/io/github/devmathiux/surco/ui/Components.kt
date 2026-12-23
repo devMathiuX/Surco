@@ -397,6 +397,8 @@ fun SongRow(
     playing: Boolean = false,
     boxed: Boolean = false,
     showPlay: Boolean = false,
+    /** Avance de la descarga (1 = descargada), o null si no se descarga. */
+    download: Float? = null,
     menu: (@Composable (dismiss: () -> Unit) -> Unit)? = null,
     trailing: (@Composable () -> Unit)? = null,
 ) {
@@ -422,14 +424,20 @@ fun SongRow(
                 maxLines = 1,
                 overflow = if (current) TextOverflow.Clip else TextOverflow.Ellipsis,
             )
-            Text(
-                subtitle,
-                Modifier.slide(current),
-                color = p.textSecondary,
-                style = MaterialTheme.typography.bodyMedium,
-                maxLines = 1,
-                overflow = if (current) TextOverflow.Clip else TextOverflow.Ellipsis,
-            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (download != null) {
+                    DownloadMark(download, 14.dp)
+                    Spacer(Modifier.width(6.dp))
+                }
+                Text(
+                    subtitle,
+                    Modifier.slide(current),
+                    color = p.textSecondary,
+                    style = MaterialTheme.typography.bodyMedium,
+                    maxLines = 1,
+                    overflow = if (current) TextOverflow.Clip else TextOverflow.Ellipsis,
+                )
+            }
         }
         if (current) {
             Equalizer(playing, modifier = Modifier.padding(horizontal = 8.dp))

@@ -2,6 +2,7 @@ package io.github.devmathiux.surco.playback
 
 import android.app.PendingIntent
 import android.content.Intent
+import android.net.Uri
 import android.os.SystemClock
 import android.util.Log
 import androidx.annotation.OptIn
@@ -11,6 +12,8 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.DataSourceBitmapLoader
+import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.HttpDataSource
 import androidx.media3.datasource.ResolvingDataSource
 import androidx.media3.datasource.okhttp.OkHttpDataSource
@@ -20,6 +23,7 @@ import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.DefaultAudioSink
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.source.ShuffleOrder
+import androidx.media3.session.CacheBitmapLoader
 import androidx.media3.session.DefaultMediaNotificationProvider
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
@@ -124,13 +128,15 @@ class PlaybackService : MediaSessionService() {
             .connectTimeout(15, TimeUnit.SECONDS)
             .readTimeout(30, TimeUnit.SECONDS)
             .build()
-        val dataSource = ResolvingDataSource.Factory(ChunkedDataSource.Factory(OkHttpDataSource.Factory(http))) { spec ->
+        // `file:` (lo descargado) sale del disco y el resto de la red.
+        val source = DefaultDataSource.Factory(this, ChunkedDataSource.Factory(OkHttpDataSource.Factory(http)))
+        val dataSource = ResolvingDataSource.Factory(source) { spec ->
             val playable = Playable.parse(spec.uri) ?: return@Factory spec
             val key = spec.key ?: spec.uri.toString()
-            val stream = resolve(key, playable)
+            val audio = resolve(key, playable)
             spec.buildUpon()
-                .setUri(stream.url)
-                .setHttpRequestHeaders(stream.userAgent?.let { mapOf("User-Agent" to it) } ?: emptyMap())
+                .setUri(audio.uri)
+                .setHttpRequestHeaders(audio.userAgent?.let { mapOf("User-Agent" to it) } ?: emptyMap())
                 .build()
         }
 
@@ -175,9 +181,14 @@ class PlaybackService : MediaSessionService() {
         setMediaNotificationProvider(
             DefaultMediaNotificationProvider.Builder(this).build().apply { setSmallIcon(R.drawable.ic_notification) },
         )
+        // Las portadas de lo descargado también se ven sin conexión.
+        val covers = ResolvingDataSource.Factory(DefaultDataSource.Factory(this)) { spec ->
+            Downloads.cover(spec.uri)?.let { spec.withUri(Uri.fromFile(it)) } ?: spec
+        }
         session = MediaSession.Builder(this, player)
             .setSessionActivity(open)
             .setCallback(Callback())
+            .setBitmapLoader(CacheBitmapLoader(DataSourceBitmapLoader(DataSourceBitmapLoader.DEFAULT_EXECUTOR_SERVICE.get(), covers)))
             .build()
         scope.launch { volumeLoop() }
     }
@@ -400,10 +411,11 @@ class PlaybackService : MediaSessionService() {
     }
 
     /**
-     * Video y URL del audio de un elemento. Corre en el hilo de carga de
+     * De dónde sale el audio de un elemento: el archivo si está descargado, o
+     * la URL de YouTube. Corre en el hilo de carga de
      * ExoPlayer, así que puede bloquear.
      */
-    private fun resolve(key: String, playable: Playable): io.github.devmathiux.surco.core.Stream {
+    private fun resolve(key: String, playable: Playable): AudioSource {
         val mediaKey = key.substringBefore('|')
         return try {
             runBlocking {
@@ -412,10 +424,15 @@ class PlaybackService : MediaSessionService() {
                     is Playable.FromSong -> playable.video ?: core.resolve(playable.song).youtubeId
                 }
                 if (videos.put(mediaKey, video) == null) showArtwork(mediaKey, video)
+                Downloads.audio(video)?.let { file ->
+                    Downloads.loudness(video)?.let { loudness[mediaKey] = it }
+                    recordIfCurrent(mediaKey, playable)
+                    return@runBlocking AudioSource(Uri.fromFile(file), null)
+                }
                 val stream = core.stream(video, refresh.remove(mediaKey))
                 stream.loudnessDb?.let { loudness[mediaKey] = it }
                 recordIfCurrent(mediaKey, playable)
-                stream
+                AudioSource(Uri.parse(stream.url), stream.userAgent)
             }
         } catch (e: Exception) {
             Log.w(TAG, "no se pudo cargar $mediaKey", e)
@@ -554,6 +571,14 @@ class PlaybackService : MediaSessionService() {
                 player.play()
                 return
             }
+            val broken = error.errorCode in PARSING_ERRORS && tries <= MAX_RETRIES
+            if (broken && videos[id]?.let(Downloads::discard) == true) {
+                // El archivo descargado no se puede leer: se borra y se usa la red.
+                Log.w(TAG, "descarga ilegible de $id, la borro", error)
+                player.prepare()
+                player.play()
+                return
+            }
             Log.w(TAG, "falló $id, paso a la siguiente", error)
             if (player.hasNextMediaItem()) {
                 player.seekToNextMediaItem()
@@ -602,17 +627,13 @@ class PlaybackService : MediaSessionService() {
         )
     }
 
-    /** Direcciones IPv4 primero; si el host no tiene, las que haya. */
-    private object Ipv4First : Dns {
-        override fun lookup(hostname: String): List<java.net.InetAddress> {
-            val all = Dns.SYSTEM.lookup(hostname)
-            return all.filterIsInstance<Inet4Address>().ifEmpty { all }
-        }
-    }
+    private class AudioSource(val uri: Uri, val userAgent: String?)
 
     companion object {
         private const val TAG = "Surco"
         private const val MAX_RETRIES = 2
+        private val PARSING_ERRORS =
+            PlaybackException.ERROR_CODE_PARSING_CONTAINER_MALFORMED..PlaybackException.ERROR_CODE_PARSING_MANIFEST_UNSUPPORTED
         /** Con estas o menos por delante se piden parecidas. */
         private const val RADIO_AHEAD = 1
         /** Parecidas que se agregan cada vez. */
@@ -625,6 +646,14 @@ class PlaybackService : MediaSessionService() {
         private const val MIN_FADE_MS = 1_000L
         /** El temporizador baja el volumen en estos últimos ms. */
         private const val SLEEP_FADE_MS = 10_000L
+    }
+}
+
+/** Direcciones IPv4 primero; si el host no tiene, las que haya. */
+internal object Ipv4First : Dns {
+    override fun lookup(hostname: String): List<java.net.InetAddress> {
+        val all = Dns.SYSTEM.lookup(hostname)
+        return all.filterIsInstance<Inet4Address>().ifEmpty { all }
     }
 }
 

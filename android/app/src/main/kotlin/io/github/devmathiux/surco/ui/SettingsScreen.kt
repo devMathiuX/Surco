@@ -172,6 +172,8 @@ internal fun SettingsScreen(vm: SurcoViewModel) {
                 )
             }
         }
+        item { Group(stringResource(R.string.downloads)) }
+        item { DownloadSettings(vm) }
         item { Group(stringResource(R.string.account)) }
         item { AccountSection(vm) }
         item { Group(stringResource(R.string.youtube_title)) }
@@ -261,7 +263,7 @@ private fun ThemeCard(p: Palette, selected: Boolean, modifier: Modifier, onClick
 }
 
 @Composable
-private fun SettingRow(
+internal fun SettingRow(
     icon: androidx.compose.ui.graphics.vector.ImageVector,
     title: String,
     subtitle: String?,

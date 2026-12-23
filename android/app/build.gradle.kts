@@ -171,6 +171,7 @@ dependencies {
 
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.mockito:mockito-core:5.14.2")
+    testImplementation("com.squareup.okhttp3:mockwebserver:4.12.0")
     // JNA de escritorio para cargar el núcleo compilado para el host en los tests.
     testImplementation("net.java.dev.jna:jna:5.15.0")
 

@@ -411,6 +411,7 @@ private fun PlaylistScreen(vm: SurcoViewModel, player: PlayerConnection, id: Str
             }
         }
         if (detail.songs.isNotEmpty()) {
+            item(key = "playlist-offline") { OfflineBar(vm, detail) }
             item(key = "playlist-search") { PlaylistSearch(query, onChange = { query = it }) }
         }
         if (shown.isEmpty() && detail.songs.isNotEmpty()) {
@@ -449,10 +450,12 @@ private fun PlaylistScreen(vm: SurcoViewModel, player: PlayerConnection, id: Str
         items(shown, key = { "song-$it" }) { i ->
             val song = detail.songs[i]
             val current = player.now.mediaId == items[i].mediaId
+            val video = downloadVideo(song, detail.videos.getOrNull(i))
             SongRow(
                 title = song.title,
                 subtitle = song.artists.joinToString(", "),
-                cover = videoCover(detail.videos.getOrNull(i)),
+                cover = videoCover(video),
+                download = downloadMark(song, video),
                 current = current,
                 playing = current && player.now.playing,
                 onClick = { player.play(items, i, from = detail.name, fromId = detail.id.takeIf { detail.editable }) },

@@ -121,12 +121,15 @@ internal fun LibraryScreen(vm: SurcoViewModel, player: PlayerConnection, initial
                             PillButton(stringResource(R.string.play_all), onClick = { player.play(items, 0, from = fav.name) }, icon = Icons.Filled.PlayArrow)
                         }
                     }
+                    item { OfflineBar(vm, fav) }
                     itemsIndexed(fav.songs) { i, song ->
                         val playing = player.now.mediaId == items[i].mediaId
+                        val video = downloadVideo(song, fav.videos.getOrNull(i))
                         SongRow(
                             title = song.title,
                             subtitle = song.artists.joinToString(", "),
-                            cover = videoCover(fav.videos.getOrNull(i)),
+                            cover = videoCover(video),
+                            download = downloadMark(song, video),
                             current = playing,
                             playing = playing && player.now.playing,
                             onClick = { player.play(items, i, from = fav.name) },
@@ -241,6 +244,7 @@ private fun PlaylistRow(p: PlaylistSummary, onOpen: () -> Unit) {
             val source = sourceName(p.source)
             Text(listOfNotNull(count, source).joinToString(" • "), color = P.textSecondary, style = MaterialTheme.typography.bodyMedium)
         }
+        PlaylistDownloadMark(p.id)
     }
 }
 

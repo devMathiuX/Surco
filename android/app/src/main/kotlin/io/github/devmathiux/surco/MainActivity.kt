@@ -25,6 +25,7 @@ import io.github.devmathiux.surco.ui.Splash
 import io.github.devmathiux.surco.ui.SurcoScreen
 import io.github.devmathiux.surco.ui.SurcoTheme
 import io.github.devmathiux.surco.ui.SurcoViewModel
+import io.github.devmathiux.surco.playback.Downloads
 import io.github.devmathiux.surco.playback.toMediaItem
 import kotlinx.coroutines.launch
 
@@ -110,13 +111,17 @@ class MainActivity : ComponentActivity() {
      * (library | playlist = abre la primera playlist importada | player = la
      * pone a sonar y abre el reproductor grande con el menú ⋯ abierto |
      * queue = la pone a sonar y abre la cola | reorder = abre la playlist en
-     * "mover canciones a mano").
+     * "mover canciones a mano"). `surco_audio` (URL) es lo que se descarga en
+     * vez del audio de YouTube, que bloquea las redes de los emuladores.
      */
     private fun demo(intent: Intent?) {
         if (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE == 0) return
         val extras = intent?.extras ?: return
         extras.getString("surco_theme")?.let { vm.setTheme(it) }
         extras.getString("surco_import")?.let { vm.import(it) }
+        extras.getString("surco_audio")?.let {
+            Downloads.demoStream = io.github.devmathiux.surco.core.Stream(it, null, "audio/mp4", null, 0u, null)
+        }
         when (extras.getString("surco_screen")) {
             "library" -> vm.show(io.github.devmathiux.surco.ui.Screen.Library)
             "playlist", "reorder" -> lifecycleScope.launch {
