@@ -138,7 +138,7 @@ internal fun OfflineBar(vm: SurcoViewModel, detail: PlaylistDetail) {
                     DownloadWait.Network -> stringResource(R.string.download_wait_network)
                     DownloadWait.Space -> stringResource(R.string.download_wait_space)
                     DownloadWait.Blocked -> stringResource(R.string.download_wait_blocked)
-                    null -> Formatter.formatShortFileSize(ctx, count.bytes)
+                    null -> count.bytes.takeIf { it > 0 }?.let { Formatter.formatShortFileSize(ctx, it) }
                 }
                 failed -> stringResource(R.string.download_retry_hint)
                 else -> Formatter.formatShortFileSize(ctx, count.bytes)

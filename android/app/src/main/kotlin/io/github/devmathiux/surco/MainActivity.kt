@@ -117,11 +117,11 @@ class MainActivity : ComponentActivity() {
     private fun demo(intent: Intent?) {
         if (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE == 0) return
         val extras = intent?.extras ?: return
-        extras.getString("surco_theme")?.let { vm.setTheme(it) }
-        extras.getString("surco_import")?.let { vm.import(it) }
         extras.getString("surco_audio")?.let {
             Downloads.demoStream = io.github.devmathiux.surco.core.Stream(it, null, "audio/mp4", null, 0u, null)
         }
+        extras.getString("surco_theme")?.let { vm.setTheme(it) }
+        extras.getString("surco_import")?.let { vm.import(it) }
         when (extras.getString("surco_screen")) {
             "library" -> vm.show(io.github.devmathiux.surco.ui.Screen.Library)
             "playlist", "reorder" -> lifecycleScope.launch {

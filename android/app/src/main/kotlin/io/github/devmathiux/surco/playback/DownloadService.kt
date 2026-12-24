@@ -13,7 +13,6 @@ import android.os.PowerManager
 import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
-import androidx.core.content.ContextCompat
 import io.github.devmathiux.surco.Lang
 import io.github.devmathiux.surco.MainActivity
 import io.github.devmathiux.surco.R
@@ -272,8 +271,11 @@ class DownloadService : Service() {
         private const val WAKE_MS = 10 * 60_000L
 
         fun start(context: Context) {
-            // Android no deja arrancarlo con la app en segundo plano: sigue al abrirla.
-            runCatching { ContextCompat.startForegroundService(context, Intent(context, DownloadService::class.java)) }
+            // Siempre arranca con la app a la vista, así que alcanza `startService`:
+            // `startForegroundService` cierra la app si el servicio tarda más de
+            // unos segundos (al abrirla en un teléfono lento). En segundo plano
+            // Android no lo deja: las descargas siguen al volver a abrirla.
+            runCatching { context.startService(Intent(context, DownloadService::class.java)) }
                 .onFailure { Log.w(TAG, "no se pudieron arrancar las descargas", it) }
         }
     }
