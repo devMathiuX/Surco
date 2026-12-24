@@ -18,7 +18,10 @@ import io.github.devmathiux.surco.MainActivity
 import io.github.devmathiux.surco.R
 import io.github.devmathiux.surco.core
 import io.github.devmathiux.surco.core.ErrorKind
+import io.github.devmathiux.surco.core.Stream
+import io.github.devmathiux.surco.core.SurcoException
 import io.github.devmathiux.surco.core.errorKind
+import io.github.devmathiux.surco.core.streamRoutes
 import io.github.devmathiux.surco.ui.Errors
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -31,6 +34,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import okhttp3.Dns
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.util.concurrent.TimeUnit
@@ -53,7 +57,8 @@ class DownloadService : Service() {
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(30, TimeUnit.SECONDS)
         .build()
-    private val downloader = AudioDownloader(http)
+    /** Sin preferir IPv4: con datos móviles la IPv4 puede cambiar y YouTube corta la URL. */
+    private val anyHttp = http.newBuilder().dns(Dns.SYSTEM).build()
 
     /** Rechazos de YouTube seguidos. */
     private val blocked = AtomicInteger()
@@ -159,15 +164,33 @@ class DownloadService : Service() {
         val context = coroutineContext
         val cancelled = { !context[Job]!!.isActive || !Downloads.wanted(job.key) || Downloads.obstacle() != null }
         try {
+            val progress: (Float) -> Unit = { p -> Downloads.active[job.key] = p }
+            val download = AudioDownloader(part)
             // Si reintenta, la URL anterior no sirvió: se pide otra.
             var stream = Downloads.demoStream ?: core.stream(video, job.tries > 0)
-            val progress: (Float) -> Unit = { p -> Downloads.active[job.key] = p }
-            try {
-                downloader.download(stream.url, stream.userAgent, part, cancelled, progress)
-            } catch (e: HttpStatusException) {
-                if (e.code != 403) throw e
-                stream = core.stream(video, true)
-                downloader.download(stream.url, stream.userAgent, part, cancelled, progress)
+            var client = http
+            var route = 0u
+            while (true) {
+                try {
+                    download.run(client, stream.url, stream.userAgent, cancelled, progress)
+                    break
+                } catch (e: HttpStatusException) {
+                    // YouTube cortó la URL: otra nueva, por los mismos caminos que el iPhone.
+                    if (e.code != 403) throw e
+                    var next: Stream? = null
+                    while (next == null) {
+                        if (route >= streamRoutes()) throw e
+                        Log.i(TAG, "403 en $video, pruebo el camino $route")
+                        next = try {
+                            core.streamByRoute(video, route)
+                        } catch (_: SurcoException.Network) {
+                            null
+                        }
+                        route++
+                    }
+                    stream = next
+                    client = if (stream.ipv4) http else anyHttp
+                }
             }
             context.ensureActive()
             cover(video)

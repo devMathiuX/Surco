@@ -374,6 +374,14 @@ pub struct Stream {
     /// Cuánto más fuerte que la referencia de YouTube suena (dB), para el
     /// volumen parejo (ver [`normalize_gain`]).
     pub loudness_db: Option<f32>,
+    /// La URL quedó atada a la IPv4 del teléfono: hay que bajarla por IPv4.
+    pub ipv4: bool,
+}
+
+/// Cuántos caminos hay para pedir el audio (ver [`Core::stream_by_route`]).
+#[uniffi::export]
+pub fn stream_routes() -> u32 {
+    ROUTES.len() as u32
 }
 
 /// Un pedazo del audio (ver [`Core::read_audio`]).
@@ -868,8 +876,15 @@ impl Core {
     /// una guardada (por ejemplo, después de un 403).
     pub async fn stream(&self, video_id: String, refresh: bool) -> Result<Stream> {
         let route = self.route.load(std::sync::atomic::Ordering::Relaxed);
-        let (info, _) = self.stream_by(&video_id, refresh, route).await?;
-        Ok(to_stream(info, STREAM_URL_TTL))
+        let (info, route) = self.stream_by(&video_id, refresh, route).await?;
+        Ok(to_stream(info, STREAM_URL_TTL, route))
+    }
+
+    /// Una URL nueva por un camino concreto (0 a [`stream_routes`]), para
+    /// cuando YouTube corta la descarga con un 403.
+    pub async fn stream_by_route(&self, video_id: String, route: u32) -> Result<Stream> {
+        let (info, route) = self.stream_by(&video_id, true, route as usize).await?;
+        Ok(to_stream(info, STREAM_URL_TTL, route))
     }
 
     /// Prepara la conexión con YouTube (y su `visitorData`) para que la
@@ -920,8 +935,9 @@ impl Core {
     }
 }
 
-fn to_stream(info: StreamInfo, ttl: Duration) -> Stream {
+fn to_stream(info: StreamInfo, ttl: Duration, route: usize) -> Stream {
     Stream {
+        ipv4: matches!(ROUTES[route % ROUTES.len()].1, Family::V4),
         mime: match info.ext.as_str() {
             "webm" => "audio/webm".into(),
             _ => "audio/mp4".into(),

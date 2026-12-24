@@ -13,30 +13,30 @@ class HttpStatusException(val code: Int) : IOException("HTTP $code")
 class DownloadCancelled : IOException("descarga cancelada")
 
 /**
- * Baja un archivo entero a disco en pedidos `Range` de a
- * [ChunkedDataSource.CHUNK] bytes, como cuando suena: YouTube limita la
- * velocidad de los pedidos con el rango abierto.
+ * Baja un audio entero a [into] (lo pisa).
+ *
+ * YouTube a veces contesta solo el primer pedido de cada audio y a los
+ * siguientes les da 403. Por eso se piden [CHUNK] bytes de una, que alcanzan
+ * para una canción entera, como en el iPhone (crates/mobile/src/audio.rs).
+ * Si igual corta, [run] se puede llamar de nuevo con otra URL y sigue desde
+ * donde quedó.
  */
-class AudioDownloader(private val http: Call.Factory) {
+class AudioDownloader(private val into: File) {
+    private var position = 0L
+    private var total = -1L
 
-    /**
-     * Escribe `url` en [into] (lo pisa) y devuelve el largo. Solo termina
-     * bien si llegaron todos los bytes que anunció el servidor.
-     */
-    fun download(
+    /** Baja lo que falta y devuelve el largo. Solo termina bien si llegó todo. */
+    fun run(
+        http: Call.Factory,
         url: String,
         userAgent: String?,
-        into: File,
         cancelled: () -> Boolean = { false },
         progress: (Float) -> Unit = {},
     ): Long {
         RandomAccessFile(into, "rw").use { out ->
-            out.setLength(0)
-            var position = 0L
-            var total = -1L
             while (total < 0 || position < total) {
                 if (cancelled()) throw DownloadCancelled()
-                val last = position + ChunkedDataSource.CHUNK - 1
+                val last = position + CHUNK - 1
                 val request = Request.Builder().url(url)
                     .header("Range", "bytes=$position-${if (total > 0) minOf(last, total - 1) else last}")
                     .apply { userAgent?.let { header("User-Agent", it) } }
@@ -48,14 +48,19 @@ class AudioDownloader(private val http: Call.Factory) {
                     if (response.code == 206) {
                         val size = response.header("Content-Range")?.substringAfterLast('/')?.toLongOrNull()
                             ?: throw IOException("respuesta sin largo total")
-                        if (total >= 0 && size != total) throw IOException("el archivo cambió durante la descarga")
+                        if (total >= 0 && size != total) {
+                            // La URL nueva es de otro archivo: lo bajado no sirve.
+                            position = 0
+                            total = -1
+                            return@use
+                        }
                         total = size
                     } else {
                         // Ignoró el rango: manda el archivo entero desde el principio.
                         position = 0
-                        out.seek(0)
                         total = body.contentLength()
                     }
+                    out.seek(position)
                     val buffer = ByteArray(64 * 1024)
                     val input = body.byteStream()
                     while (true) {
@@ -67,11 +72,17 @@ class AudioDownloader(private val http: Call.Factory) {
                         if (total > 0) progress((position.toFloat() / total).coerceIn(0f, 1f))
                     }
                     if (total < 0) total = position
+                    if (position == before) throw IOException("la descarga se cortó en $position de $total")
                 }
-                if (position == before) throw IOException("la descarga se cortó en $position de $total")
             }
             if (position == 0L || position != total) throw IOException("la descarga quedó incompleta: $position de $total")
+            out.setLength(total)
             return total
         }
+    }
+
+    companion object {
+        /** 10 MiB, como yt-dlp: unos 10 minutos a 128 kb/s. */
+        const val CHUNK = 10L * 1024 * 1024
     }
 }

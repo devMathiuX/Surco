@@ -309,7 +309,7 @@ async fn run(core: &Core, video: &str, download: &Download) -> Result<()> {
         }
         let wanted = next_route.unwrap_or_else(|| core.route.load(Ordering::Relaxed));
         let (info, route) = core.stream_by(video, refresh, wanted).await?;
-        let stream = to_stream(info, STREAM_URL_TTL);
+        let stream = to_stream(info, STREAM_URL_TTL, route);
         refresh = false;
         let end = offset + BIG - 1;
         let mut request = core
